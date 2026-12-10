@@ -286,3 +286,40 @@ test("station: the camera picture itself is never shown, only the detected code"
   expect(crop.w).toBeLessThanOrEqual(240);   // ein kleiner Ausschnitt, nicht 800 x 600
   await expect(page.locator("#seen")).toBeHidden({ timeout: 6000 });   // verschwindet nach kurzer Zeit wieder
 });
+
+test("station: does not start a second connection while the first one is still in progress", async ({ page }) => {
+  await mockPrinter(page);
+  await page.addInitScript(() => {   // die erste Verbindung dauert 6 s, länger als das Prüfintervall der Station (4 s)
+    const request = navigator.bluetooth.requestDevice;
+    navigator.bluetooth.requestDevice = async options => {
+      const device = await request(options), connect = device.gatt.connect;
+      device.gatt.connected = false;
+      device.gatt.connect = async () => { window.__connects = (window.__connects || 0) + 1; await new Promise(r => setTimeout(r, 6000)); device.gatt.connected = true; return connect(); };
+      return device;
+    };
+  });
+  await page.goto("/station.html");
+  await page.frameLocator("#app").locator("#print").click();   // „Connect printer“
+  await page.waitForTimeout(9000);                              // mehr als ein Prüfintervall der Station
+  expect(await page.evaluate(() => document.getElementById("app").contentWindow.__connects)).toBe(1);   // genau ein Verbindungsversuch
+  await expect(page.locator("#printerState")).toHaveClass(/ok/, { timeout: 10000 });
+  await expect(page.frameLocator("#app").locator("#status")).not.toHaveClass(/err/);
+});
+
+for (const [width, height] of [[1920, 1080], [1536, 740], [1280, 600]]) {
+  test(`station: everything fits on one page without scrolling at ${width} x ${height} (16:9)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/station.html");
+    await expect(page.locator("#qrBig svg")).toBeVisible();
+    await page.waitForTimeout(500);
+    const fit = await page.evaluate(() => {
+      const d = document.getElementById("app").contentDocument, panel = document.getElementById("qrPanel");
+      return { page: document.documentElement.scrollHeight - innerHeight, app: d.documentElement.scrollHeight - document.getElementById("app").clientHeight, qr: panel.scrollHeight - panel.clientHeight };
+    });
+    expect(fit.page).toBeLessThanOrEqual(0);   // die Seite scrollt nicht
+    expect(fit.app).toBeLessThanOrEqual(1);    // die App im Rahmen auch nicht (Vorschau und Druckknopf ganz sichtbar)
+    expect(fit.qr).toBeLessThanOrEqual(0);     // der QR-Code ist ganz zu sehen
+    const qr = await page.locator("#qrBig svg").boundingBox();
+    expect(qr.width).toBeLessThanOrEqual(height * 0.37);   // der QR-Code bleibt klein
+  });
+}

@@ -8,7 +8,7 @@
 <style>
   :root { --bg:#f5f5f4; --fg:#1c1917; --muted:#78716c; --line:#d6d3d1; --accent:#c8102e; color-scheme:light; }
   * { box-sizing:border-box; }
-  html, body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
+  html, body { height:100%; overflow:hidden; margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
   body { display:flex; }
   aside { flex:none; width:340px; padding:52px 14px 14px; overflow:auto; border-right:1px solid var(--line); background:#fff; }
   #center { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; }
@@ -29,10 +29,10 @@
   #strip > * { margin:0; }
   #strip #card { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:6px 12px; }
   #strip #card .btns { margin-top:0; }
-  #qrPanel { flex:none; width:min(34vw, 420px); padding:18px 16px; overflow:auto; border-left:1px solid var(--line); background:#fff; text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
-  #qrPanel h2 { margin:0; font-size:clamp(1.05rem, 1.7vw, 1.5rem); font-weight:900; line-height:1.15; overflow-wrap:anywhere; }
+  #qrPanel { flex:none; width:clamp(190px, 17vw, 300px); padding:14px 12px; overflow:hidden; border-left:1px solid var(--line); background:#fff; text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
+  #qrPanel h2 { margin:0; font-size:clamp(.95rem, 1.2vw, 1.3rem); font-weight:900; line-height:1.15; overflow-wrap:anywhere; }
   #qrBig { width:100%; }
-  #qrBig svg { display:block; width:100%; height:auto; }
+  #qrBig svg { display:block; width:min(100%, 36vh); height:auto; margin:0 auto; }   /* auch bei niedrigem Fenster ganz sichtbar */
   #qrUrlShown { font:500 .8rem "Roboto Mono", ui-monospace, monospace; color:var(--muted); word-break:break-all; }
   h1 { margin:0 0 10px; font-size:1.15rem; }
   h2 { margin:16px 0 6px; font-size:.95rem; }
@@ -115,13 +115,13 @@ const TXT = {
   de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hSettings: "Einstellungen", camHint: "Zeige hier deinen QR-Code", sideOpen: "Einstellungen ein-/ausblenden", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
         hHand: "Handscanner", handPh: "Hier hineinklicken, dann scannen", handHint: "Ein USB-Handscanner „tippt“ den Code samt Enter in dieses Feld.", ready: "Bereit. Zeige einen Code vor der Kamera.",
         needPrinter: "Drucker noch nicht verbunden: rechts „Connect printer“ drücken, dann hier „Drucken“.", printing: "Druckt …", done: "✓ gedruckt", failed: "Fehler: ", dup: "Dieser Code wurde schon verarbeitet.", unknown: "Unbekannter Code (kein Namensschild).",
-        print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", printerOk: "● Drucker verbunden", printerLost: "● Drucker getrennt, verbinde neu …", printerNone: "● Drucker noch nicht verbunden: „Connect printer“ drücken", dropped: "verworfen", queued: n => `${n} weitere warten`,
+        print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", notPrinted: "Nicht gedruckt: der Drucker war gerade nicht verbunden. Bitte noch einmal „Drucken“.", printerOk: "● Drucker verbunden", printerLost: "● Drucker getrennt, verbinde neu …", printerNone: "● Drucker noch nicht verbunden: „Connect printer“ drücken", dropped: "verworfen", queued: n => `${n} weitere warten`,
         hGuests: "Code für die Gäste", printQr: "QR-Code als Etikett drucken", editorOn: "Editor einblenden", editorOff: "Editor ausblenden", qrTitle: "Gestalte dein Namensschild!", qrUrlLabel: "Adresse der Gäste-Seite (QR-Code):", qrPrinted: "✓ Etikett gedruckt",
         tip: "Tipp: Fenster sichtbar und das Notebook entsperrt lassen (gesperrt oder im Standby arbeiten Kamera und Bluetooth nicht zuverlässig). Der Bildschirm wird wachgehalten." },
   en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hSettings: "Settings", camHint: "Show your QR code here", sideOpen: "Show or hide the settings", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
         hHand: "Handheld scanner", handPh: "Click here, then scan", handHint: "A USB handheld scanner “types” the code plus Enter into this field.", ready: "Ready. Show a code to the camera.",
         needPrinter: "Printer not connected yet: press “Connect printer” on the right, then “Print” here.", printing: "Printing …", done: "✓ printed", failed: "Error: ", dup: "This code was already processed.", unknown: "Unknown code (not a name tag).",
-        print: "Print", drop: "Discard", hLog: "Recent", printerOk: "● Printer connected", printerLost: "● Printer disconnected, reconnecting …", printerNone: "● Printer not connected yet: press “Connect printer”", dropped: "discarded", queued: n => `${n} more waiting`,
+        print: "Print", drop: "Discard", hLog: "Recent", notPrinted: "Not printed: the printer was not connected just now. Please press “Print” again.", printerOk: "● Printer connected", printerLost: "● Printer disconnected, reconnecting …", printerNone: "● Printer not connected yet: press “Connect printer”", dropped: "discarded", queued: n => `${n} more waiting`,
         hGuests: "Code for the guests", printQr: "Print QR code as label", editorOn: "Show editor", editorOff: "Hide editor", qrTitle: "Design your name tag!", qrUrlLabel: "Guest page address (QR code):", qrPrinted: "✓ label printed",
         tip: "Tip: keep the window visible and the notebook unlocked (camera and Bluetooth are not reliable when locked or asleep). The screen is kept awake." },
 };
@@ -164,6 +164,8 @@ function fillApp(job) {
   const first = d.getElementById("firstOnly");
   if ((first.getAttribute("aria-pressed") === "true") !== job.f) first.click();
 }
+// Die App sperrt ihren Druckknopf, solange sie verbindet oder druckt: dann darf die Station nichts dazwischen verbinden (zwei Verbindungsversuche gleichzeitig brechen sich gegenseitig ab)
+const appBusy = () => Boolean(appDoc()?.getElementById("print")?.disabled);
 const printerConnected = () => appDoc()?.getElementById("print")?.dataset.connected === "true";
 
 // ---- Drucker verbunden halten ----
@@ -189,7 +191,7 @@ async function adoptGrantedDevice() {   // Gerät, das der Nutzer früher erlaub
   return true;
 }
 async function reconnectPrinter() {
-  if (reconnecting || printerConnected()) return printerConnected();
+  if (reconnecting || appBusy() || printerConnected()) return printerConnected();
   reconnecting = true;
   try {
     if (!appWin().eval("Boolean(device)")) await adoptGrantedDevice().catch(() => false);
@@ -199,7 +201,7 @@ async function reconnectPrinter() {
   return showPrinter();
 }
 async function keepPrinter() {
-  if (busy) return;
+  if (busy || appBusy()) return;
   try {
     const was = printerConnected();
     showPrinter();
@@ -251,6 +253,8 @@ async function printCurrent() {
     while (button.disabled) await new Promise(r => setTimeout(r, 300));   // die App sperrt den Knopf, bis der Druck fertig ist
     const status = d.getElementById("status");
     if (status.className === "err") throw new Error(status.textContent);
+    // War der Drucker zwischendurch getrennt, verbindet der Klick der App nur und druckt nicht: dann nicht als gedruckt abhaken
+    if (!/Printed|Gedruckt/.test(status.textContent)) throw new Error(tx("notPrinted"));
     queue.shift(); log(`${job.n}: ${tx("done")}`); msg(tx("done"));
   } catch (error) {
     msg(tx("failed") + error.message, true);   // der Auftrag bleibt in der Warteschlange: nach Behebung „Drucken“ klicken
@@ -335,8 +339,11 @@ drawGuestQr();
 // ---- Schlanke Ansicht: nur Vorschau und Druckknopf der App, ohne Eingabefelder, Listen, Einstellungen und zweiten Bildschirm ----
 // Die App bleibt unverändert; die Station legt nur eine Stilregel in ihren Rahmen. Der Editor lässt sich zum Einrichten (Titel, Papier) einblenden.
 const CLEAN_CSS = `
-  .head, form, .people, .settings, #btDiag { display:none !important; }
-  main { max-width:none !important; grid-template-columns:minmax(0, 1fr) !important; padding-top:12px !important; }
+  .head, form, .people, .settings, #btDiag, .foot { display:none !important; }
+  main { max-width:none !important; grid-template-columns:minmax(0, 1fr) !important; padding:8px 12px !important; gap:8px !important; }
+  .preview { padding:10px !important; }
+  .tagwrap { margin:6px 0 !important; }
+  #canvas { width:auto !important; height:auto !important; max-width:100% !important; max-height:calc(100vh - 186px) !important; }   /* die Vorschau schrumpft mit der Fensterhöhe, damit alles ohne Scrollen passt */
   .preview { grid-column:1 !important; grid-row:auto !important; order:0 !important; }`;
 function applyClean() {
   const d = appDoc();
