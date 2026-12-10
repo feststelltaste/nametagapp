@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<title>NametagApp – your name tag</title>
+<style>
+  :root { --bg:#f5f5f4; --fg:#1c1917; --muted:#78716c; --line:#d6d3d1; --accent:#c8102e; color-scheme:light; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; padding:max(16px, env(safe-area-inset-top)) 16px 32px; }
+  .card { width:min(520px, 100%); margin:0 auto; background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px; box-shadow:0 4px 24px rgba(0,0,0,.08); }
+  .langs { display:flex; gap:6px; justify-content:flex-end; margin:0 0 10px; }
+  .langs button { font:inherit; font-size:.85rem; font-weight:600; padding:6px 14px; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer; }
+  .langs button[aria-pressed="true"] { border-color:var(--accent); color:var(--fg); }
+  h1 { margin:0 0 8px; font-size:1.3rem; }
+  label { display:block; margin:14px 0 4px; font-weight:600; font-size:.9rem; }
+  label.inline { display:flex; gap:8px; align-items:center; font-weight:400; }
+  input[type=text], textarea { width:100%; font:inherit; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--fg); }
+  .rolls, .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .rolls button, .chips button { font:inherit; padding:8px 12px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--fg); cursor:pointer; }
+  .rolls button[aria-pressed="true"] { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, #fff); }
+  .chips button { font-size:.9rem; font-family:"Roboto Mono", ui-monospace, monospace; color:var(--muted); }
+  .textlink { font:inherit; font-size:.85rem; margin-top:6px; padding:0; border:0; background:none; color:var(--muted); text-decoration:underline; cursor:pointer; }
+  .small { font-size:.82rem; color:var(--muted); }
+  #result { text-align:center; }
+  #qr svg { display:block; width:min(100%, 420px); margin:12px auto; border:1px solid var(--line); border-radius:8px; }
+  button.go { width:100%; margin-top:14px; font:inherit; font-weight:700; padding:14px; border:0; border-radius:10px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.go.alt { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="langs"><button type="button" data-lang="de" aria-pressed="false">DE</button><button type="button" data-lang="en" aria-pressed="false">EN</button></div>
+  <form id="form" autocomplete="off">
+    <h1 id="h"></h1>
+    <p id="intro"></p>
+    <label for="name" id="lName"></label>
+    <input type="text" id="name" maxlength="60" required>
+    <label class="inline"><input type="checkbox" id="first" checked> <span id="lFirst"></span></label>
+    <label for="greeting" id="lGreeting"></label>
+    <input type="text" id="greeting" maxlength="80">
+    <div class="rolls">
+      <button type="button" id="genderM" aria-pressed="false">👨</button>
+      <button type="button" id="genderF" aria-pressed="false">👩</button>
+      <button type="button" id="dice">🎲</button>
+      <button type="button" id="dice2">🎲🎲</button>
+      <button type="button" id="dice3">🎲🎲🎲</button>
+    </div>
+    <label for="tags" id="lTags"></label>
+    <textarea id="tags" rows="3" maxlength="200"></textarea>
+    <div class="chips" id="ideas"></div>
+    <button type="button" class="textlink" id="moreIdeas"></button>
+    <button class="go" type="submit" id="show"></button>
+    <p class="small" id="notice"></p>
+  </form>
+  <div id="result" hidden>
+    <h1 id="h2"></h1>
+    <p id="hold"></p>
+    <div id="qr" aria-label="QR code"></div>
+    <button class="go alt" type="button" id="edit"></button>
+  </div>
+</div>
+<script src="vendor/qrcode.js"></script>
+<script src="tagcode.js"></script>
+<script>
+"use strict";
+// Gast: tippt Name & Co. ein, die Seite zeigt einen QR-Code, den die Druckstation mit ihrer Kamera liest. Es wird nichts gesendet oder gespeichert.
+const $ = id => document.getElementById(id);
+const TXT = {
+  de: { h: "Dein Namensschild", intro: "Trag deinen Namen ein und halte dann den QR-Code an die Kamera der Druckstation.", name: "Name", first: "Nur den Vornamen drucken", greeting: "Zwischenzeile (optional)", tags: "Hashtags (optional)", show: "QR-Code anzeigen", male: "Männliche Form (Großartiger)", female: "Weibliche Form (Großartige)", dice1: "Zufälliges Adjektiv", dice2: "Zwei zufällige Adjektive", dice3: "Drei zufällige Adjektive", more: "Andere Ideen",
+        notice: "Datenschutz: Deine Eingaben bleiben auf diesem Handy und werden nur als QR-Code angezeigt. Es wird nichts an einen Server gesendet.", h2: "Zeig diesen Code der Druckstation", hold: "Halte das Handy ruhig vor die Kamera. Helligkeit hochdrehen hilft.", edit: "Etwas ändern" },
+  en: { h: "Your name tag", intro: "Enter your name, then hold the QR code up to the print station's camera.", name: "Name", first: "Print only my first name", greeting: "Intro line (optional)", tags: "Hashtags (optional)", show: "Show QR code", male: "Male form", female: "Female form", dice1: "Random adjective", dice2: "Two random adjectives", dice3: "Three random adjectives", more: "Other ideas",
+        notice: "Privacy: what you type stays on this phone and is only shown as a QR code. Nothing is sent to a server.", h2: "Show this code to the print station", hold: "Hold your phone steady in front of the camera. Turning the brightness up helps.", edit: "Change something" },
+};
+let lang = (localStorage.getItem("meetupapp.lang") || navigator.language || "en").startsWith("de") ? "de" : "en";
+const apply = () => {
+  const x = TXT[lang];
+  document.documentElement.lang = lang;
+  for (const [id, key] of [["h", "h"], ["intro", "intro"], ["lName", "name"], ["lFirst", "first"], ["lGreeting", "greeting"], ["lTags", "tags"], ["show", "show"], ["moreIdeas", "more"], ["notice", "notice"], ["h2", "h2"], ["hold", "hold"], ["edit", "edit"]]) $(id).textContent = x[key];
+  for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+  for (const [id, key] of [["genderM", "male"], ["genderF", "female"], ["dice", "dice1"], ["dice2", "dice2"], ["dice3", "dice3"]]) $(id).title = $(id).ariaLabel = x[key];
+  newIdeas();
+};
+for (const b of document.querySelectorAll("[data-lang]")) b.addEventListener("click", () => { lang = b.dataset.lang; lastRoll = null; apply(); });
+
+// ---- Würfeln und Ideen: dieselben Listen und Regeln wie in index.html (Kopie, damit die App unverändert bleibt) ----
+const ADJECTIVES = ["Großartige", "Phantastische", "Fantastische", "Geniale", "Wunderbare", "Brillante", "Tolle",
+  "Fabelhafte", "Grandiose", "Herausragende", "Sagenhafte", "Einzigartige", "Inspirierende", "Kluge", "Mutige",
+  "Kreative", "Unschlagbare", "Strahlende", "Beeindruckende", "Erstaunliche", "Phänomenale", "Glänzende",
+  "Charmante", "Mitreißende", "Begeisterte", "Unglaubliche", "Geschätzte", "Liebenswerte", "Legendäre",
+  "Unvergleichliche", "Bezaubernde", "Entzückende", "Faszinierende", "Fesselnde", "Freundliche", "Fröhliche",
+  "Geistreiche", "Humorvolle", "Hilfsbereite", "Herzliche", "Hinreißende", "Lebendige", "Leidenschaftliche",
+  "Motivierende", "Neugierige", "Optimistische", "Außergewöhnliche", "Atemberaubende", "Bemerkenswerte",
+  "Bewundernswerte", "Clevere", "Dynamische", "Eindrucksvolle", "Energiegeladene", "Erfinderische", "Exzellente",
+  "Famose", "Gewitzte", "Glückliche", "Hervorragende", "Ideenreiche", "Innovative", "Kompetente", "Lässige",
+  "Lustige", "Magische", "Meisterhafte", "Mitfühlende", "Prächtige", "Reizende", "Schlagfertige", "Sympathische",
+  "Talentierte", "Unerschrockene", "Unverwüstliche", "Vielseitige", "Wertvolle", "Zauberhafte", "Zuverlässige",
+  "Unwiderstehliche", "Vortreffliche", "Verblüffende", "Scharfsinnige", "Bärenstarke"];
+const ADJECTIVES_EN = ["Awesome", "Brilliant", "Fantastic", "Great", "Wonderful", "Amazing", "Stellar", "Marvelous", "Legendary",
+  "Outstanding", "Incredible", "Remarkable", "Inspiring", "Creative", "Clever", "Brave", "Radiant", "Splendid", "Superb", "Magnificent",
+  "Phenomenal", "Charming", "Dazzling", "Excellent", "Exceptional", "Fabulous", "Fearless", "Genius", "Glorious", "Heroic",
+  "Impressive", "Lovely", "Mighty", "Terrific", "Unstoppable", "Visionary", "Witty", "Cool", "Epic", "Sharp"];
+const IDEAS = ["#softwarearchitektur", "#clean-architecture", "#microservices", "#domain-driven-design", "#event-sourcing", "#cqrs", "#hexagonal", "#docs-as-code", "#arc42", "#adr",
+  "#api-design", "#rest", "#graphql", "#kubernetes", "#devops", "#ci-cd", "#testing", "#tdd", "#refactoring", "#clean-code",
+  "#java", "#kotlin", "#typescript", "#rust", "#python", "#observability", "#security", "#modularität", "#legacy", "#ai-assisted-coding"];
+const HOBBIES = {   
+  de: ["#schwimmen", "#reiten", "#lesen", "#joggen", "#wandern", "#kochen", "#fotografie", "#radfahren", "#musik", "#klettern", "#gärtnern"],
+  en: ["#swimming", "#riding", "#reading", "#running", "#hiking", "#cooking", "#photography", "#cycling", "#music", "#climbing", "#gardening"] };
+const sameWord = (x, y) => x.toLowerCase().replace(/ph/g, "f") === y.toLowerCase().replace(/ph/g, "f");   // "Phantastische"/"Fantastische" zählen als gleich
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const lowerFirst = w => w[0].toLowerCase() + w.slice(1);
+let gender = null, lastRoll = null, lastText = "";   // gender: "m", "f" oder neutral ("Großartige(r)")
+const adjective = a => (lang === "en" ? a : gender === "m" ? a + "r" : gender === "f" ? a : a + "(r)");
+const article = () => (lang === "en" ? "The" : gender === "m" ? "Der" : gender === "f" ? "Die" : "Der/Die");
+function formatRoll(roll) {
+  if (roll.kind === "list") {   // "Großartiger, genialer & mutiger": nur das erste Adjektiv beginnt groß
+    const words = roll.words.map((w, i) => adjective(i ? lowerFirst(w) : w));
+    return words.length === 1 ? words[0] : `${words.slice(0, -1).join(", ")} & ${words[words.length - 1]}`;
+  }
+  if (roll.kind === "article") return `${article()} ${lang === "en" ? roll.words[0] : lowerFirst(roll.words[0])}`;   // deutsch: nach dem Artikel klein, der Name folgt ja
+  return adjective(roll.words[0]);
+}
+function rollGreeting(count) {
+  const current = $("greeting").value;
+  let roll;
+  do {
+    const words = [];
+    while (words.length < count) { const a = pick(lang === "en" ? ADJECTIVES_EN : ADJECTIVES); if (!words.some(w => sameWord(w, a))) words.push(a); }
+    roll = count > 1 ? { kind: "list", words } : { kind: Math.random() < 0.5 ? "adj" : "article", words };
+  } while (formatRoll(roll) === current);
+  lastRoll = roll; lastText = formatRoll(roll); $("greeting").value = lastText;
+}
+for (const [id, count] of [["dice", 1], ["dice2", 2], ["dice3", 3]]) $(id).addEventListener("click", () => rollGreeting(count));
+for (const [id, value] of [["genderM", "m"], ["genderF", "f"]]) $(id).addEventListener("click", () => {
+  gender = gender === value ? null : value;   // zweiter Klick: zurück auf neutral
+  $("genderM").setAttribute("aria-pressed", String(gender === "m")); $("genderF").setAttribute("aria-pressed", String(gender === "f"));
+  if (lastRoll && $("greeting").value === lastText) { lastText = formatRoll(lastRoll); $("greeting").value = lastText; }   // gewürfelter Text: gleiche Wörter, andere Form
+});
+// Hashtag-Ideen zum Antippen: ein paar Hobbys und Technik-Begriffe, ein Tipp hängt den Hashtag ans Feld
+function newIdeas() {
+  const some = (list, n) => [...list].sort(() => Math.random() - 0.5).slice(0, n);
+  const box = $("ideas"); box.textContent = "";
+  for (const tag of [...some(HOBBIES[lang], 3), ...some(IDEAS, 3)]) {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = tag;
+    b.addEventListener("click", () => { const v = $("tags").value.trimEnd(); $("tags").value = v ? `${v} ${tag}` : tag; b.remove(); });
+    box.append(b);
+  }
+}
+$("moreIdeas").addEventListener("click", newIdeas);
+apply();
+$("form").addEventListener("submit", event => {
+  event.preventDefault();
+  $("qr").innerHTML = TagCode.qrSvg(TagCode.encode({ n: $("name").value, g: $("greeting").value, t: $("tags").value, f: $("first").checked }));
+  $("form").hidden = true; $("result").hidden = false;
+  scrollTo(0, 0);
+});
+$("edit").addEventListener("click", () => { $("result").hidden = true; $("form").hidden = false; $("name").focus(); });
+</script>
+</body>
+</html>

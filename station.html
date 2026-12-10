@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<title>NametagApp – print station</title>
+<style>
+  :root { --bg:#f5f5f4; --fg:#1c1917; --muted:#78716c; --line:#d6d3d1; --accent:#c8102e; color-scheme:light; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
+  body { display:flex; }
+  aside { flex:none; width:340px; padding:14px; overflow:auto; border-right:1px solid var(--line); background:#fff; }
+  iframe { flex:1; min-width:0; border:0; height:100%; }
+  #qrPanel { flex:none; width:min(34vw, 420px); padding:18px 16px; overflow:auto; border-left:1px solid var(--line); background:#fff; text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
+  #qrPanel h2 { margin:0; font-size:clamp(1.2rem, 2.4vw, 1.9rem); font-weight:900; line-height:1.15; }
+  #qrBig { width:100%; }
+  #qrBig svg { display:block; width:100%; height:auto; }
+  #qrUrlShown { font:500 .8rem "Roboto Mono", ui-monospace, monospace; color:var(--muted); word-break:break-all; }
+  h1 { margin:0 0 10px; font-size:1.15rem; }
+  h2 { margin:16px 0 6px; font-size:.95rem; }
+  fieldset { border:1px solid var(--line); border-radius:10px; margin:0; padding:8px 12px; }
+  fieldset label { display:flex; gap:8px; align-items:flex-start; margin:6px 0; cursor:pointer; }
+  button { font:inherit; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--fg); cursor:pointer; }
+  button.go { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  video { display:block; width:100%; border-radius:8px; background:#000; margin-top:8px; }
+  input[type=text] { width:100%; font:inherit; padding:8px; border:1px solid var(--line); border-radius:8px; }
+  .small { font-size:.82rem; color:var(--muted); }
+  #card { margin-top:10px; padding:10px 12px; border:2px solid var(--accent); border-radius:10px; }
+  #card .who { font-size:1.2rem; font-weight:700; word-break:break-word; }
+  #card .btns { display:flex; gap:8px; margin-top:10px; }
+  .btns2 { display:flex; gap:8px; flex-wrap:wrap; }
+  #msg { margin-top:10px; padding:8px 10px; border-radius:8px; background:#f0efed; }
+  #msg.err { background:rgba(220,38,38,.14); }
+  #log { margin:6px 0 0; padding:0; list-style:none; font-size:.85rem; }
+  #log li { padding:3px 0; border-bottom:1px solid var(--line); }
+  [hidden] { display:none !important; }
+  @media (max-width: 800px) { body { flex-direction:column; } #qrPanel { width:auto; border-left:0; border-top:1px solid var(--line); } aside { width:auto; max-height:50%; border-right:0; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<aside>
+  <h1 id="h"></h1>
+  <fieldset>
+    <label><input type="radio" name="mode" value="auto"> <span id="mAuto"></span></label>
+    <label><input type="radio" name="mode" value="confirm"> <span id="mConfirm"></span></label>
+  </fieldset>
+  <h2 id="hScan"></h2>
+  <button type="button" id="cam"></button>
+  <video id="video" playsinline muted hidden></video>
+  <canvas id="grab" hidden></canvas>
+  <h2 id="hHand"></h2>
+  <input type="text" id="hand" autocomplete="off" spellcheck="false">
+  <div class="small" id="handHint"></div>
+  <div id="msg" role="status"></div>
+  <div id="card" hidden>
+    <div class="who" id="cardName"></div>
+    <div class="small" id="cardMore"></div>
+    <div class="btns"><button type="button" class="go" id="cardPrint"></button><button type="button" id="cardDrop"></button></div>
+  </div>
+  <h2 id="hGuests"></h2>
+  <div class="btns2"><button type="button" id="printQr"></button> <button type="button" id="editorToggle" aria-pressed="false"></button></div>
+  <label class="small" for="qrUrl" id="qrUrlLabel" style="display:block;margin-top:8px"></label>
+  <input type="text" id="qrUrl" spellcheck="false">
+  <h2 id="hLog"></h2>
+  <ul id="log"></ul>
+  <p class="small" id="tip"></p>
+</aside>
+<iframe id="app" src="index.html" allow="bluetooth; fullscreen" title="NametagApp"></iframe>
+<section id="qrPanel" aria-label="QR code">
+  <h2 id="qrTitle"></h2>
+  <div id="qrBig"></div>
+  <div id="qrUrlShown"></div>
+</section>
+<script src="vendor/jsQR.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="tagcode.js"></script>
+<script src="qrlabel.js"></script>
+<script>
+"use strict";
+// Druckstation: die unveränderte App (index.html) im Rahmen, daneben das Einlesen der Gast-Codes (guest.html).
+// Der Gast-Code wird in die Felder der App eingetragen und dann mit deren normalem Druckknopf gedruckt: automatisch oder nach Bestätigung.
+const $ = id => document.getElementById(id);
+const frame = $("app");
+const MODE_KEY = "meetupapp.stationMode";
+const TXT = {
+  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hScan: "Kamera", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
+        hHand: "Handscanner", handPh: "Hier hineinklicken, dann scannen", handHint: "Ein USB-Handscanner „tippt“ den Code samt Enter in dieses Feld.", ready: "Bereit. Zeige einen Code vor der Kamera.",
+        needPrinter: "Drucker noch nicht verbunden: rechts „Connect printer“ drücken, dann hier „Drucken“.", printing: "Druckt …", done: "✓ gedruckt", failed: "Fehler: ", dup: "Dieser Code wurde schon verarbeitet.", unknown: "Unbekannter Code (kein Namensschild).",
+        print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", dropped: "verworfen", queued: n => `${n} weitere warten`,
+        hGuests: "Code für die Gäste", printQr: "QR-Code als Etikett drucken", editorOn: "Editor einblenden", editorOff: "Editor ausblenden", qrTitle: "Gestalte dein Namensschild!", qrUrlLabel: "Adresse der Gäste-Seite (QR-Code):", qrPrinted: "✓ Etikett gedruckt",
+        tip: "Tipp: Fenster sichtbar und das Notebook entsperrt lassen (gesperrt oder im Standby arbeiten Kamera und Bluetooth nicht zuverlässig). Der Bildschirm wird wachgehalten." },
+  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hScan: "Camera", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
+        hHand: "Handheld scanner", handPh: "Click here, then scan", handHint: "A USB handheld scanner “types” the code plus Enter into this field.", ready: "Ready. Show a code to the camera.",
+        needPrinter: "Printer not connected yet: press “Connect printer” on the right, then “Print” here.", printing: "Printing …", done: "✓ printed", failed: "Error: ", dup: "This code was already processed.", unknown: "Unknown code (not a name tag).",
+        print: "Print", drop: "Discard", hLog: "Recent", dropped: "discarded", queued: n => `${n} more waiting`,
+        hGuests: "Code for the guests", printQr: "Print QR code as label", editorOn: "Show editor", editorOff: "Hide editor", qrTitle: "Design your name tag!", qrUrlLabel: "Guest page address (QR code):", qrPrinted: "✓ label printed",
+        tip: "Tip: keep the window visible and the notebook unlocked (camera and Bluetooth are not reliable when locked or asleep). The screen is kept awake." },
+};
+let lang = (localStorage.getItem("meetupapp.lang") || navigator.language || "en").startsWith("de") ? "de" : "en";
+const tx = (key, ...a) => { const v = TXT[lang][key]; return typeof v === "function" ? v(...a) : v; };
+for (const [id, key] of [["h", "h"], ["mAuto", "mAuto"], ["mConfirm", "mConfirm"], ["hScan", "hScan"], ["hHand", "hHand"], ["handHint", "handHint"], ["cardPrint", "print"], ["cardDrop", "drop"], ["hLog", "hLog"], ["tip", "tip"], ["hGuests", "hGuests"], ["printQr", "printQr"], ["qrTitle", "qrTitle"], ["qrUrlLabel", "qrUrlLabel"]]) $(id).textContent = tx(key);
+$("hand").placeholder = tx("handPh");
+document.documentElement.lang = lang;
+
+// ---- Modus ----
+let mode = localStorage.getItem(MODE_KEY) === "auto" ? "auto" : "confirm";   // ohne Wahl: sicherer Modus mit Bestätigung
+for (const r of document.querySelectorAll("input[name=mode]")) {
+  r.checked = r.value === mode;
+  r.addEventListener("change", () => { mode = r.value; localStorage.setItem(MODE_KEY, mode); pump(); });   // beim Wechsel auf „automatisch“ wird ein wartender Code sofort gedruckt
+}
+
+const msg = (text, error = false) => { $("msg").textContent = text; $("msg").className = error ? "err" : ""; };
+const log = text => { const li = document.createElement("li"); li.textContent = `${new Date().toLocaleTimeString()} ${text}`; $("log").prepend(li); while ($("log").children.length > 30) $("log").lastChild.remove(); };
+msg(tx("ready"));
+
+// ---- App im Rahmen bedienen (gleiche Herkunft, die App selbst bleibt unverändert) ----
+const appDoc = () => frame.contentDocument;
+function fillApp(job) {
+  const d = appDoc();
+  const set = (id, value) => { const el = d.getElementById(id); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.blur(); };
+  set("name", job.n);
+  if (job.g) set("greeting", job.g);   // keine Zwischenzeile vom Gast: die der App (Würfel, Schloss) bleibt
+  set("tags", job.t);
+  const first = d.getElementById("firstOnly");
+  if ((first.getAttribute("aria-pressed") === "true") !== job.f) first.click();
+}
+const printerConnected = () => appDoc().getElementById("print").dataset.connected === "true";
+
+// ---- Warteschlange ----
+const queue = [];          // gelesene, noch nicht gedruckte Aufträge
+const seen = new Set();    // schon verarbeitete Kennungen: dasselbe Handy vor der Kamera druckt nicht doppelt
+let busy = false, current = null;
+
+function accept(text) {
+  const job = TagCode.decode(text);
+  if (!job) { if (String(text).trim()) msg(tx("unknown"), true); return; }
+  if (seen.has(job.i)) return;   // die Kamera sieht denselben Code viele Male: still ignorieren
+  seen.add(job.i);
+  queue.push(job);
+  pump();
+}
+
+function showCard() {
+  $("card").hidden = !current;
+  if (!current) return;
+  $("cardName").textContent = current.n;
+  $("cardMore").textContent = [current.g, current.t.replace(/\s+/g, " ")].filter(Boolean).join(" · ") + (queue.length > 1 ? `  (${tx("queued", queue.length - 1)})` : "");
+}
+
+function pump() {
+  if (busy) return;
+  const job = queue[0];
+  if (!job) { current = null; showCard(); return; }
+  if (current !== job) { current = job; fillApp(job); }   // Etikett in der App zeigen
+  showCard();
+  if (mode === "auto") printCurrent();
+  else msg(tx("print") + "?");
+}
+
+async function printCurrent() {
+  if (busy || !current) return;
+  if (!printerConnected()) { msg(tx("needPrinter"), true); return; }   // Verbinden braucht einen Klick von Hand (Browser-Vorgabe)
+  busy = true; msg(tx("printing")); $("cardPrint").disabled = true;
+  const job = current, d = appDoc(), button = d.getElementById("print");
+  try {
+    button.click();
+    await new Promise(r => setTimeout(r, 300));
+    while (button.disabled) await new Promise(r => setTimeout(r, 300));   // die App sperrt den Knopf, bis der Druck fertig ist
+    const status = d.getElementById("status");
+    if (status.className === "err") throw new Error(status.textContent);
+    queue.shift(); log(`${job.n}: ${tx("done")}`); msg(tx("done"));
+  } catch (error) {
+    msg(tx("failed") + error.message, true);   // der Auftrag bleibt in der Warteschlange: nach Behebung „Drucken“ klicken
+    $("cardPrint").disabled = false; busy = false; showCard();
+    return;
+  }
+  $("cardPrint").disabled = false; busy = false; current = null;
+  pump();
+}
+$("cardPrint").addEventListener("click", printCurrent);
+$("cardDrop").addEventListener("click", () => { if (busy || !current) return; log(`${current.n}: ${tx("dropped")}`); queue.shift(); current = null; msg(tx("ready")); pump(); });
+
+// ---- Handscanner: tippt den Code und Enter in das Feld ----
+$("hand").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); accept($("hand").value); $("hand").value = ""; } });
+
+// ---- Kamera ----
+let stream = null, scanTimer = null;
+async function cameraOn() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } });
+  } catch (error) { msg(tx("camFail") + error.message, true); return; }
+  $("video").srcObject = stream; $("video").hidden = false; await $("video").play();
+  $("cam").textContent = tx("camOff");
+  const canvas = $("grab"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+  scanTimer = setInterval(() => {
+    const v = $("video");
+    if (!v.videoWidth) return;
+    const scale = Math.min(1, 800 / v.videoWidth);   // verkleinert: schneller, und für QR-Codes reicht das
+    canvas.width = Math.round(v.videoWidth * scale); canvas.height = Math.round(v.videoHeight * scale);
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+    const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" });
+    if (code?.data) accept(code.data);
+  }, 250);
+}
+function cameraOff() {
+  clearInterval(scanTimer); scanTimer = null;
+  stream?.getTracks().forEach(track => track.stop()); stream = null;
+  $("video").hidden = true; $("video").srcObject = null; $("cam").textContent = tx("camOn");
+}
+$("cam").textContent = tx("camOn");
+$("cam").addEventListener("click", () => (stream ? cameraOff() : cameraOn()));
+
+// ---- QR-Code für die Gäste: einblenden (Handys scannen den Bildschirm) oder als Etikett drucken ----
+function drawGuestQr() {
+  const url = TagCode.guestUrl();
+  $("qrBig").innerHTML = TagCode.qrSvg(url);
+  $("qrUrlShown").textContent = url.replace(/^https?:\/\//, "");
+}
+$("qrUrl").value = TagCode.guestUrl();
+$("qrUrl").addEventListener("input", () => { TagCode.setGuestUrl($("qrUrl").value.trim()); drawGuestQr(); });   // gilt auch für den Aushang
+drawGuestQr();
+
+// ---- Schlanke Ansicht: nur Vorschau und Druckknopf der App, ohne Eingabefelder, Listen, Einstellungen und zweiten Bildschirm ----
+// Die App bleibt unverändert; die Station legt nur eine Stilregel in ihren Rahmen. Der Editor lässt sich zum Einrichten (Titel, Papier) einblenden.
+const CLEAN_CSS = `
+  .head, form, .people, .settings, #btDiag { display:none !important; }
+  main { max-width:none !important; grid-template-columns:minmax(0, 1fr) !important; padding-top:12px !important; }
+  .preview { grid-column:1 !important; grid-row:auto !important; order:0 !important; }`;
+function applyClean() {
+  const d = appDoc();
+  if (!d?.head) return;
+  let style = d.getElementById("stationClean");
+  if (!style) { style = d.createElement("style"); style.id = "stationClean"; style.textContent = CLEAN_CSS; d.head.append(style); }
+  style.disabled = $("editorToggle").getAttribute("aria-pressed") === "true";
+}
+function updateEditorToggle() { $("editorToggle").textContent = tx($("editorToggle").getAttribute("aria-pressed") === "true" ? "editorOff" : "editorOn"); }
+$("editorToggle").addEventListener("click", () => { $("editorToggle").setAttribute("aria-pressed", String($("editorToggle").getAttribute("aria-pressed") !== "true")); updateEditorToggle(); applyClean(); });
+frame.addEventListener("load", applyClean);
+updateEditorToggle();
+if (frame.contentDocument?.readyState === "complete") applyClean();
+
+$("printQr").addEventListener("click", async () => {
+  if (busy) return;   // es läuft gerade ein Namensschild
+  busy = true; $("printQr").disabled = true; msg(tx("printing"));
+  try {
+    await QrLabel.print(frame.contentWindow, { url: TagCode.guestUrl() });
+    msg(tx("qrPrinted")); log(tx("qrPrinted"));
+  } catch (error) { msg(error.code === "no-printer" ? tx("needPrinter") : tx("failed") + error.message, true); }
+  busy = false; $("printQr").disabled = false; pump();
+});
+
+// ---- Bildschirm wachhalten ----
+async function keepAwake() { try { await navigator.wakeLock?.request("screen"); } catch {} }
+keepAwake();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });   // die Sperre fällt beim Tab-Wechsel weg
+</script>
+</body>
+</html>

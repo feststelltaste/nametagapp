@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<title>NametagApp – Aushang</title>
+<style>
+  @page { size:A4 portrait; margin:12mm; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:18px/1.4 Roboto, system-ui, sans-serif; color:#1c1917; background:#e7e5e4; }
+  .toolbar { max-width:210mm; margin:12px auto 0; display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:0 8px; font-size:14px; }
+  .toolbar input { flex:1; min-width:240px; font:inherit; padding:6px 8px; }
+  .toolbar button { font:inherit; padding:8px 16px; font-weight:700; border:0; border-radius:8px; background:#c8102e; color:#fff; cursor:pointer; }
+  .printer { max-width:210mm; margin:10px auto 0; padding:0 8px; font-size:14px; }
+  .printer summary { cursor:pointer; font-weight:700; }
+  .printer .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .printer .row input { width:5em; font:inherit; padding:6px 8px; }
+  .printer button { font:inherit; padding:8px 16px; font-weight:700; border:0; border-radius:8px; background:#c8102e; color:#fff; cursor:pointer; }
+  .printer button:disabled { opacity:.5; }
+  #labelMsg { font-weight:600; }
+  #labelMsg.err { color:#b91c1c; }
+  .printer iframe { width:100%; height:640px; border:1px solid #d6d3d1; border-radius:8px; background:#fff; }
+  .sheet { width:210mm; min-height:285mm; margin:12px auto; padding:14mm; background:#fff; text-align:center; display:flex; flex-direction:column; align-items:center; }
+  h1 { margin:0; font-size:46px; line-height:1.1; font-weight:900; }
+  .sub { margin:8px 0 0; font-size:24px; color:#57534e; }
+  #qr { width:120mm; margin:12mm 0 6mm; }
+  #qr svg { display:block; width:100%; height:auto; }
+  .url { font:500 15px "Roboto Mono", monospace; color:#57534e; word-break:break-all; }
+  ol { text-align:left; margin:10mm 0 0; padding-left:1.3em; font-size:24px; line-height:1.35; }
+  ol li { margin:6px 0; }
+  @media print { body { background:#fff; } .toolbar, .printer { display:none; } .sheet { margin:0; width:auto; min-height:0; height:273mm; padding:0; } }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <label for="url">Adresse der Gäste-Seite:</label>
+  <input id="url" aria-label="Adresse der Gäste-Seite">
+  <button type="button" onclick="print()">Drucken</button>
+</div>
+<details class="printer" id="printer">
+  <summary>Auf dem Etikettendrucker drucken (Cat oder Phomemo, Endlospapier oder fertige Etiketten)</summary>
+  <p>Unten den Drucker verbinden (<b>Connect printer</b>) und unter <i>Settings → Paper</i> die Papierart einstellen. Bei fertigen Etiketten gilt deren Größe, bei Endlospapier die Länge hier.</p>
+  <div class="row">
+    <label for="lengthMm">Länge (mm, nur Endlospapier):</label><input id="lengthMm" type="number" min="40" max="200" value="70" inputmode="numeric">
+    <button type="button" id="labelPrint">Aushang als Etikett drucken</button><span id="labelMsg" role="status"></span>
+  </div>
+  <iframe id="app" title="NametagApp" allow="bluetooth"></iframe>
+</details>
+<div class="sheet">
+  <h1>Gestalte dein Namensschild!</h1>
+  <p class="sub">Scanne den Code mit deinem Handy</p>
+  <div id="qr" aria-label="QR-Code zur Gäste-Seite"></div>
+  <div class="url" id="shown"></div>
+  <ol>
+    <li>Code mit der Handykamera scannen.</li>
+    <li>Namen eintippen, Zwischenzeile und Hashtags nach Lust und Laune.</li>
+    <li>Dein Handy zeigt dann einen neuen Code: <b>halte ihn vor Reachys Kamera.</b></li>
+    <li>Reachy druckt dir dein Namensschild.</li>
+  </ol>
+</div>
+<script src="vendor/qrcode.js"></script>
+<script src="tagcode.js"></script>
+<script src="qrlabel.js"></script>
+<script>
+"use strict";
+// Aushang zum Ausdrucken: QR-Code zur Gäste-Seite (guest.html). Die Adresse lässt sich oben ändern; sie gilt auch an der Druckstation.
+const $ = id => document.getElementById(id);
+const fromQuery = new URLSearchParams(location.search).get("url");
+if (fromQuery) TagCode.setGuestUrl(fromQuery);
+function draw() {
+  const text = $("url").value.trim() || TagCode.guestUrl();
+  const qr = qrcode(0, "M");
+  qr.addData(text); qr.make();
+  $("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  $("shown").textContent = text.replace(/^https?:\/\//, "");
+}
+$("url").value = TagCode.guestUrl();
+$("url").addEventListener("input", () => { TagCode.setGuestUrl($("url").value.trim()); draw(); });
+draw();
+
+// Etikettendrucker: die App steckt unverändert im Rahmen (erst beim Aufklappen geladen); QrLabel druckt über ihren eigenen Druckweg
+$("printer").addEventListener("toggle", () => { if ($("printer").open && !$("app").getAttribute("src")) $("app").src = "index.html"; });
+$("labelPrint").addEventListener("click", async () => {
+  const msg = (text, error = false) => { $("labelMsg").textContent = text; $("labelMsg").className = error ? "err" : ""; };
+  $("labelPrint").disabled = true; msg("Druckt …");
+  try {
+    await QrLabel.print($("app").contentWindow, { url: $("url").value.trim() || TagCode.guestUrl(), lengthMm: Number($("lengthMm").value) || 70 });
+    msg("✓ gedruckt");
+  } catch (error) { msg(error.code === "no-printer" ? "Drucker noch nicht verbunden: unten „Connect printer“ drücken." : `Fehler: ${error.message}`, true); }
+  $("labelPrint").disabled = false;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+const { test, expect } = require("@playwright/test");
+const { mockPrinter, parsePackets } = require("./helpers");
+
+// Der simulierte Drucker lebt im Rahmen der App, nicht in der Station-Seite
+const sentBytes = page => page.evaluate(() => document.getElementById("app").contentWindow.__sent.length);
+
+// Gast-Code erzeugen wie guest.html und in die Station "scannen" (Handscanner-Feld = Tastatureingabe + Enter)
+async function guestCode(page, data) {
+  await page.goto("/guest.html");
+  await page.fill("#name", data.name);
+  if (data.greeting) await page.fill("#greeting", data.greeting);
+  if (data.tags) await page.fill("#tags", data.tags);
+  if (data.full) await page.uncheck("#first");
+  return page.evaluate(d => TagCode.encode({ n: d.name, g: d.greeting || "", t: d.tags || "", f: !d.full }), data);
+}
+
+test("TagCode round trip keeps umlauts and rejects foreign codes", async ({ page }) => {
+  await page.goto("/guest.html");
+  const result = await page.evaluate(() => ({
+    ok: TagCode.decode(TagCode.encode({ n: "Jörg Müller-Ünal", g: "Hallo", t: "#java\n#kotlin" })),
+    ascii: /^[\x20-\x7e]+$/.test(TagCode.encode({ n: "Jörg", t: "ä\nö" })),
+    foreign: TagCode.decode("https://example.com"),
+    noName: TagCode.decode(TagCode.encode({ n: "  " })),
+  }));
+  expect(result.ok).toMatchObject({ n: "Jörg Müller-Ünal", g: "Hallo", t: "#java\n#kotlin", f: true });
+  expect(result.ascii).toBe(true);
+  expect(result.foreign).toBeNull();
+  expect(result.noName).toBeNull();
+});
+
+test("guest page shows a QR code and sends nothing", async ({ page }) => {
+  const requests = [];
+  page.on("request", r => requests.push(r.url()));
+  await page.goto("/guest.html");
+  await page.fill("#name", "Anna Schmidt");
+  await page.click("#show");
+  await expect(page.locator("#qr svg")).toBeVisible();
+  expect(requests.filter(u => !u.startsWith("http://localhost") && !u.startsWith("http://127.0.0.1"))).toEqual([]);
+});
+
+test("station, confirmation mode: fills the app, prints only after the click", async ({ page }) => {
+  await mockPrinter(page);
+  const code = await guestCode(page, { name: "Anna Schmidt", tags: "#java" });
+  await page.goto("/station.html");
+  await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "confirm"));
+  await page.reload();
+  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await expect(page.locator("#cardName")).toHaveText("Anna Schmidt");
+  const app = page.frameLocator("#app");
+  await expect(app.locator("#name")).toHaveValue("Anna Schmidt");
+  expect(await sentBytes(page)).toBe(0);   // noch nichts gedruckt
+  await app.locator("#print").click();   // Drucker verbinden (wie ein Mensch)
+  await page.click("#cardPrint");
+  await expect(page.locator("#log li").first()).toContainText("Anna Schmidt");
+  expect(await sentBytes(page)).toBeGreaterThan(0);
+});
+
+test("station, automatic mode: prints right after reading; the same code twice prints once", async ({ page }) => {
+  await mockPrinter(page);
+  const code = await guestCode(page, { name: "Bernd Beispiel" });
+  await page.goto("/station.html");
+  await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "auto"));
+  await page.reload();
+  await page.frameLocator("#app").locator("#print").click();   // einmal Drucker verbinden
+  await page.waitForFunction(() => document.getElementById("app").contentDocument.getElementById("print").dataset.connected === "true");
+  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await expect(page.locator("#log li")).toHaveCount(1);
+  const sent = await sentBytes(page);
+  expect(sent).toBeGreaterThan(0);
+  await page.fill("#hand", code); await page.press("#hand", "Enter");   // dasselbe Handy noch einmal
+  await page.waitForTimeout(800);
+  await expect(page.locator("#log li")).toHaveCount(1);
+  expect(await sentBytes(page)).toBe(sent);
+});
+
+test("station, automatic mode without a connected printer asks to connect instead of failing", async ({ page }) => {
+  await mockPrinter(page);
+  const code = await guestCode(page, { name: "Clara" });
+  await page.goto("/station.html");
+  await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "auto"));
+  await page.reload();
+  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await expect(page.locator("#msg")).toHaveClass(/err/);
+  await expect(page.locator("#cardName")).toHaveText("Clara");
+});
+
+test("the poster draws a QR code for the address that is entered", async ({ page }) => {
+  await page.goto("/poster.html");
+  await expect(page.locator("#qr svg")).toBeVisible();
+  await page.fill("#url", "https://example.org/meetup/guest.html");
+  await expect(page.locator("#shown")).toHaveText("example.org/meetup/guest.html");
+});
+
+test("guest page: dice roll adjectives in the form of the chosen gender, like the app", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("meetupapp.lang", "de"));   // der Test-Browser meldet Englisch
+  await page.goto("/guest.html");
+  await page.click("#dice");
+  await expect(page.locator("#greeting")).toHaveValue(/\(r\)$|^Der\/Die [a-zäöüß]+$/);   // neutral: "Großartige(r)" oder "Der/Die großartige"
+  await page.click("#genderF");
+  expect(await page.inputValue("#greeting")).not.toContain("(r)");
+  await page.click("#genderM");
+  expect(await page.inputValue("#greeting")).not.toContain("(r)");
+  await page.click("#dice3");
+  const three = await page.inputValue("#greeting");
+  expect(three.match(/, /g)).toHaveLength(1);   // "A, b & c"
+  expect(three).toContain(" & ");
+});
+
+test("guest page: hashtag ideas are added to the field when tapped", async ({ page }) => {
+  await page.goto("/guest.html");
+  await expect(page.locator("#ideas button")).toHaveCount(6);
+  const first = await page.locator("#ideas button").first().textContent();
+  await page.locator("#ideas button").first().click();
+  await expect(page.locator("#tags")).toHaveValue(first);
+  await expect(page.locator("#ideas button")).toHaveCount(5);
+  await page.click("#moreIdeas");
+  await expect(page.locator("#ideas button")).toHaveCount(6);
+});
+
+// ---- Aushang und QR-Code für die Gäste ----
+const appSet = (page, id, value) => page.frameLocator("#app").locator("#" + id).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, value);
+const appSent = page => page.evaluate(() => document.getElementById("app").contentWindow.__sent);
+async function connectApp(page) {
+  await page.frameLocator("#app").locator("#print").click();
+  await page.waitForFunction(() => document.getElementById("app").contentDocument.getElementById("print").dataset.connected === "true");
+}
+
+test("poster: on localhost the QR code points to the public guest page, and the address can be changed", async ({ page }) => {
+  await page.goto("/poster.html");
+  await expect(page.locator("#shown")).toHaveText("feststelltaste.github.io/nametagapp/guest.html");
+  await page.fill("#url", "https://example.org/meetup/guest.html");
+  await expect(page.locator("#shown")).toHaveText("example.org/meetup/guest.html");
+  await page.reload();
+  await expect(page.locator("#url")).toHaveValue("https://example.org/meetup/guest.html");   // bleibt gemerkt
+});
+
+test("poster has no English text", async ({ page }) => {
+  await page.goto("/poster.html");
+  await expect(page.locator("body")).not.toContainText(/Design your|Scan the code|Nothing is sent/);
+});
+
+test("poster on a label printer, continuous paper: prints a 48 mm wide label of the chosen length", async ({ page }) => {
+  await mockPrinter(page);
+  await page.goto("/poster.html");
+  await page.click("#printer summary");
+  await page.fill("#lengthMm", "70");
+  await page.waitForFunction(() => document.getElementById("app").contentDocument?.getElementById("print"));
+  await appSet(page, "printerType", "cat");   // der simulierte Drucker hat beide Dienste: die Automatik würde Phomemo wählen
+  await page.click("#labelPrint");
+  await expect(page.locator("#labelMsg")).toHaveClass(/err/);   // noch nicht verbunden: freundlicher Hinweis statt Fehler im Drucker
+  await page.waitForFunction(() => document.getElementById("app").contentDocument?.getElementById("print"));
+  await connectApp(page);
+  await page.click("#labelPrint");
+  await expect(page.locator("#labelMsg")).toHaveText("✓ gedruckt", { timeout: 30000 });
+  const rows = parsePackets(await appSent(page)).filter(p => p.cmd === 0xA2);
+  expect(rows).toHaveLength(70 * 8);
+  for (const row of rows) expect(row.data).toHaveLength(48);
+  expect(rows.some(row => row.data.some(byte => byte !== 0))).toBe(true);   // der QR-Code ist drauf
+});
+
+test("poster on a label printer, pre-cut labels (Phomemo): prints exactly the label size from the app's settings", async ({ page }) => {
+  await mockPrinter(page);
+  await page.goto("/poster.html");
+  await page.click("#printer summary");
+  await page.waitForFunction(() => document.getElementById("app").contentDocument?.getElementById("print"));
+  await appSet(page, "printerType", "phomemo");
+  await appSet(page, "paperType", "gap");
+  await appSet(page, "labelW", "50");
+  await appSet(page, "labelL", "80");
+  await connectApp(page);
+  await page.click("#labelPrint");
+  await expect(page.locator("#labelMsg")).toHaveText("✓ gedruckt", { timeout: 40000 });
+  const sent = await appSent(page);
+  const at = sent.findIndex((b, i) => b === 0x1d && sent[i + 1] === 0x76 && sent[i + 2] === 0x30);   // GS v 0: Rasterbild
+  const bytesPerRow = sent[at + 4] | (sent[at + 5] << 8), rows = sent[at + 6] | (sent[at + 7] << 8);
+  expect(bytesPerRow).toBe(72);   // 72 mm Druckkopf
+  expect(rows).toBe(80 * 8);      // genau die Etikettenlänge
+  expect(sent.slice(at + 8).some(byte => byte !== 0)).toBe(true);
+});
+
+test("station: lean view shows only the preview and the QR code next to it, the editor can be shown for setup", async ({ page }) => {
+  await page.goto("/station.html");
+  const app = page.frameLocator("#app");
+  await expect(app.locator("#canvas")).toBeVisible();       // Vorschau
+  await expect(app.locator("#print")).toBeVisible();        // Druckknopf
+  for (const hidden of ["#form", ".people", ".settings", "#openViewTop", "#roomBtn"]) await expect(app.locator(hidden)).toBeHidden();
+  await expect(page.locator("#qrBig svg")).toBeVisible();   // QR-Code zur Gäste-Seite
+  const preview = await page.locator("#app").boundingBox(), qr = await page.locator("#qrPanel").boundingBox();
+  expect(qr.x).toBeGreaterThanOrEqual(preview.x + preview.width - 1);   // rechts neben der Vorschau
+  await page.click("#editorToggle");
+  await expect(app.locator("#form")).toBeVisible();
+  await expect(app.locator(".settings")).toBeVisible();
+  await page.click("#editorToggle");
+  await expect(app.locator("#form")).toBeHidden();
+});
+
+test("station: the QR code follows the address, which is shared with the poster", async ({ page }) => {
+  await page.goto("/station.html");
+  await expect(page.locator("#qrUrlShown")).toHaveText("feststelltaste.github.io/nametagapp/guest.html");   // auf localhost: die öffentliche Seite
+  const before = await page.locator("#qrBig").innerHTML();
+  await page.fill("#qrUrl", "https://example.org/x/guest.html");
+  await expect(page.locator("#qrUrlShown")).toHaveText("example.org/x/guest.html");
+  expect(await page.locator("#qrBig").innerHTML()).not.toBe(before);
+  await page.goto("/poster.html");
+  await expect(page.locator("#url")).toHaveValue("https://example.org/x/guest.html");
+});
+
+test("station: a scanned guest code still fills the (hidden) editor and prints", async ({ page }) => {
+  await mockPrinter(page);
+  const code = await guestCode(page, { name: "Gerda" });
+  await page.goto("/station.html");
+  await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "auto"));
+  await page.reload();
+  await connectApp(page);
+  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await expect(page.locator("#log li")).toHaveCount(1, { timeout: 30000 });
+  expect(await sentBytes(page)).toBeGreaterThan(0);
+});
+
+test("station: the guest QR code can be printed as a label through the app", async ({ page }) => {
+  await mockPrinter(page);
+  await page.goto("/station.html");
+  await appSet(page, "printerType", "cat");   // der simulierte Drucker hat beide Dienste: die Automatik würde Phomemo wählen
+  await page.click("#printQr");
+  await expect(page.locator("#msg")).toHaveClass(/err/);   // Drucker noch nicht verbunden
+  await connectApp(page);
+  await page.click("#printQr");
+  await expect(page.locator("#log li").first()).toContainText("✓", { timeout: 30000 });
+  expect(parsePackets(await appSent(page)).filter(p => p.cmd === 0xA2).length).toBeGreaterThan(0);
+});
