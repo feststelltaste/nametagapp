@@ -70,7 +70,7 @@ test("a plain list with one name per line works", async ({ page }, testInfo) => 
   await expect.poll(() => names(page)).toEqual(["Anna", "Max"]);
 });
 
-test("printing checks the person off, with the full name or just the first name", async ({ page }) => {
+test("printing checks the person off, with the full name or just the first name; unknown names are added", async ({ page }) => {
   await page.setInputFiles("#file", MEETUP);
   await fillLabel(page, { name: "Hans Beispiel" });
   await clickPrint(page); await waitForPrintDone(page);
@@ -78,9 +78,9 @@ test("printing checks the person off, with the full name or just the first name"
   await page.fill("#name", "max");   // nur der Vorname, Groß-/Kleinschreibung egal
   await clickPrint(page); await waitForPrintDone(page);
   expect(await names(page)).toEqual(["Anna", "Erika", "Hans ✓", "Max ✓"]);
-  await page.fill("#name", "Unbekannt Person");   // nicht in der Liste: nichts wird abgehakt
+  await page.fill("#name", "Unbekannt Person");   // nicht in der Liste: wird beim Drucken aufgenommen und abgehakt
   await clickPrint(page); await waitForPrintDone(page);
-  expect(await names(page)).toEqual(["Anna", "Erika", "Hans ✓", "Max ✓"]);
+  expect(await names(page)).toEqual(["Anna", "Erika", "Hans ✓", "Max ✓", "Unbekannt ✓"]);
 });
 
 test("the check button next to the name field checks off without printing, and toggles", async ({ page }) => {
@@ -122,17 +122,21 @@ test("the loaded list can be removed again; checkmarks are only lost after confi
   await expect.poll(() => names(page)).toHaveLength(4);
   await page.fill("#name", "Anna Schmidt");
   await page.click("#checkOff");
-  // abbrechen: die Liste bleibt
-  page.once("dialog", dialog => { expect(dialog.message()).toContain("1"); dialog.dismiss(); });
+  // abbrechen: die Liste bleibt (die Rückfrage ist ein Dialog der Seite und nennt die Zahl der Haken)
   await page.click("#removeList");
+  await expect(page.locator("#clearListBox")).toBeVisible();
+  await expect(page.locator("#clearListBody")).toContainText("1");
+  await page.click("#clearListCancel");
+  await expect(page.locator("#clearListBox")).toBeHidden();
   expect(await names(page)).toEqual(["Anna ✓", "Erika", "Hans", "Max"]);
   // bestätigen: Liste, Auswahlfeld und Vorschläge sind weg
-  page.once("dialog", dialog => dialog.accept());
   await page.click("#removeList");
+  await page.click("#clearListYes");
   await expect(page.locator("#checklist")).toBeHidden();
   await expect(page.locator("#colConfig")).toBeHidden();
   await expect(page.locator("#people option")).toHaveCount(0);
   await expect(page.locator("#listInfo")).toContainText("Upload a CSV export");
+  await page.fill("#name", "");   // mit einem Namen darin legt der Haken eine neue Liste an; ohne Namen ist er aus
   await expect(page.locator("#checkOff")).toBeDisabled();
   await page.reload();
   await expect(page.locator("#checklist")).toBeHidden();   // auch nach dem Neuladen weg
@@ -141,12 +145,15 @@ test("the loaded list can be removed again; checkmarks are only lost after confi
   await expect.poll(() => names(page)).toEqual(["Anna", "Erika", "Hans", "Max"]);
 });
 
-test("removing a list without checkmarks does not ask", async ({ page }) => {
+test("removing a list always asks first, also without checkmarks", async ({ page }) => {
   await page.setInputFiles("#file", MEETUP);
   await expect.poll(() => names(page)).toHaveLength(4);
-  let asked = false;
-  page.on("dialog", dialog => { asked = true; dialog.dismiss(); });
   await page.click("#removeList");
+  await expect(page.locator("#clearListBox")).toBeVisible();
+  await page.keyboard.press("Escape");   // Esc schließt den Dialog, die Liste bleibt
+  await expect(page.locator("#clearListBox")).toBeHidden();
+  await expect(page.locator("#checklist")).toBeVisible();
+  await page.click("#removeList");
+  await page.click("#clearListYes");
   await expect(page.locator("#checklist")).toBeHidden();
-  expect(asked).toBe(false);
 });

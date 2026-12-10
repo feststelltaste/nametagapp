@@ -10,16 +10,25 @@
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
   body { display:flex; }
-  aside { flex:none; width:340px; padding:14px; overflow:auto; border-right:1px solid var(--line); background:#fff; }
+  aside { flex:none; width:340px; padding:52px 14px 14px; overflow:auto; border-right:1px solid var(--line); background:#fff; }
   #center { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; }
   #camBox { position:relative; flex:none; align-self:center; width:10vw; min-width:96px; aspect-ratio:4 / 3; margin:8px 0 4px; border-radius:8px; overflow:hidden; background:#1c1917; }   /* klein: etwa ein Zehntel der Bildschirmbreite, oben mittig über der Vorschau */
-  #camBox video { display:block; width:100%; height:100%; object-fit:cover; }
+  #camBox video { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }   /* das Kamerabild wird nie gezeigt: nur zum Lesen da, sichtbar ist allein der erkannte Code */
+  #camBox #seen { display:none; position:absolute; inset:0; width:100%; height:100%; object-fit:contain; background:#fff; }
+  #camBox.seen #seen { display:block; }
+  #camHint { display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:8px; text-align:center; color:#d6d3d1; font-size:.8rem; line-height:1.25; }
+  #camBox.on:not(.seen) #camHint { display:flex; }
   #camBox #cam { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); width:90%; background:#fff; font-size:.7rem; padding:4px 6px; line-height:1.2; }
   #camBox.on #cam { left:auto; top:auto; right:4px; bottom:4px; transform:none; width:auto; opacity:0; }   /* mit laufender Kamera nur beim Darüberfahren sichtbar */
   #camBox.on:hover #cam, #camBox.on #cam:focus-visible { opacity:.9; }
   iframe { flex:1; min-height:0; width:100%; border:0; }
-  details#settings { margin-top:16px; border-top:1px solid var(--line); padding-top:8px; }
-  details#settings summary { cursor:pointer; font-weight:600; color:var(--muted); }
+  #settings { margin-top:16px; border-top:1px solid var(--line); padding-top:4px; }
+  #sideToggle { position:fixed; left:8px; top:8px; z-index:5; width:36px; height:36px; padding:0; font-size:1.1rem; line-height:1; background:#fff; opacity:.6; }
+  #sideToggle:hover, #sideToggle:focus-visible, #sideToggle[aria-expanded="true"] { opacity:1; }
+  #strip { flex:none; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; padding:4px 12px; }
+  #strip > * { margin:0; }
+  #strip #card { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:6px 12px; }
+  #strip #card .btns { margin-top:0; }
   #qrPanel { flex:none; width:min(34vw, 420px); padding:18px 16px; overflow:auto; border-left:1px solid var(--line); background:#fff; text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
   #qrPanel h2 { margin:0; font-size:clamp(1.05rem, 1.7vw, 1.5rem); font-weight:900; line-height:1.15; overflow-wrap:anywhere; }
   #qrBig { width:100%; }
@@ -34,11 +43,15 @@
   button:disabled { opacity:.5; cursor:default; }
   input[type=text] { width:100%; font:inherit; padding:8px; border:1px solid var(--line); border-radius:8px; }
   .small { font-size:.82rem; color:var(--muted); }
-  #card { margin-top:10px; padding:10px 12px; border:2px solid var(--accent); border-radius:10px; }
+  #card { margin-top:0; padding:10px 12px; border:2px solid var(--accent); border-radius:10px; }
   #card .who { font-size:1.2rem; font-weight:700; word-break:break-word; }
   #card .btns { display:flex; gap:8px; margin-top:10px; }
+  #card .who { font-size:1.05rem; }
   .btns2 { display:flex; gap:8px; flex-wrap:wrap; }
-  #msg { margin-top:10px; padding:8px 10px; border-radius:8px; background:#f0efed; }
+  #printerState { margin-top:0; padding:6px 10px; border-radius:8px; font-size:.85rem; font-weight:600; }
+  #printerState.ok { background:rgba(22,163,74,.15); color:#166534; }
+  #printerState.off { background:rgba(220,38,38,.14); color:#991b1b; }
+  #msg { margin-top:0; padding:8px 10px; border-radius:8px; background:#f0efed; }
   #msg.err { background:rgba(220,38,38,.14); }
   #log { margin:6px 0 0; padding:0; list-style:none; font-size:.85rem; }
   #log li { padding:3px 0; border-bottom:1px solid var(--line); }
@@ -47,18 +60,13 @@
 </style>
 </head>
 <body>
-<aside>
+<button type="button" id="sideToggle" aria-expanded="false" aria-controls="side"></button>
+<aside id="side" hidden>
   <h1 id="h"></h1>
-  <div id="msg" role="status"></div>
-  <div id="card" hidden>
-    <div class="who" id="cardName"></div>
-    <div class="small" id="cardMore"></div>
-    <div class="btns"><button type="button" class="go" id="cardPrint"></button><button type="button" id="cardDrop"></button></div>
-  </div>
   <h2 id="hLog"></h2>
   <ul id="log"></ul>
-  <details id="settings">
-    <summary id="hSettings"></summary>
+  <div id="settings">
+    <h2 id="hSettings"></h2>
     <fieldset>
       <label><input type="radio" name="mode" value="auto"> <span id="mAuto"></span></label>
       <label><input type="radio" name="mode" value="confirm"> <span id="mConfirm"></span></label>
@@ -71,10 +79,19 @@
     <input type="text" id="qrUrl" spellcheck="false">
     <div class="btns2" style="margin-top:8px"><button type="button" id="printQr"></button> <button type="button" id="editorToggle" aria-pressed="false"></button></div>
     <p class="small" id="tip"></p>
-  </details>
+  </div>
 </aside>
 <div id="center">
-  <div id="camBox"><video id="video" playsinline muted></video><button type="button" id="cam"></button></div>
+  <div id="camBox"><video id="video" playsinline muted></video><canvas id="seen"></canvas><div id="camHint"></div><button type="button" id="cam"></button></div>
+  <div id="strip">
+    <div id="printerState" role="status"></div>
+    <div id="msg" role="status"></div>
+    <div id="card" hidden>
+      <div class="who" id="cardName"></div>
+      <div class="small" id="cardMore"></div>
+      <div class="btns"><button type="button" class="go" id="cardPrint"></button><button type="button" id="cardDrop"></button></div>
+    </div>
+  </div>
   <iframe id="app" src="index.html" allow="bluetooth; fullscreen" title="NametagApp"></iframe>
 </div>
 <canvas id="grab" hidden></canvas>
@@ -95,16 +112,16 @@ const $ = id => document.getElementById(id);
 const frame = $("app");
 const MODE_KEY = "meetupapp.stationMode";
 const TXT = {
-  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hSettings: "Einstellungen", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
+  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hSettings: "Einstellungen", camHint: "Zeige hier deinen QR-Code", sideOpen: "Einstellungen ein-/ausblenden", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
         hHand: "Handscanner", handPh: "Hier hineinklicken, dann scannen", handHint: "Ein USB-Handscanner „tippt“ den Code samt Enter in dieses Feld.", ready: "Bereit. Zeige einen Code vor der Kamera.",
         needPrinter: "Drucker noch nicht verbunden: rechts „Connect printer“ drücken, dann hier „Drucken“.", printing: "Druckt …", done: "✓ gedruckt", failed: "Fehler: ", dup: "Dieser Code wurde schon verarbeitet.", unknown: "Unbekannter Code (kein Namensschild).",
-        print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", dropped: "verworfen", queued: n => `${n} weitere warten`,
+        print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", printerOk: "● Drucker verbunden", printerLost: "● Drucker getrennt, verbinde neu …", printerNone: "● Drucker noch nicht verbunden: „Connect printer“ drücken", dropped: "verworfen", queued: n => `${n} weitere warten`,
         hGuests: "Code für die Gäste", printQr: "QR-Code als Etikett drucken", editorOn: "Editor einblenden", editorOff: "Editor ausblenden", qrTitle: "Gestalte dein Namensschild!", qrUrlLabel: "Adresse der Gäste-Seite (QR-Code):", qrPrinted: "✓ Etikett gedruckt",
         tip: "Tipp: Fenster sichtbar und das Notebook entsperrt lassen (gesperrt oder im Standby arbeiten Kamera und Bluetooth nicht zuverlässig). Der Bildschirm wird wachgehalten." },
-  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hSettings: "Settings", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
+  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hSettings: "Settings", camHint: "Show your QR code here", sideOpen: "Show or hide the settings", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
         hHand: "Handheld scanner", handPh: "Click here, then scan", handHint: "A USB handheld scanner “types” the code plus Enter into this field.", ready: "Ready. Show a code to the camera.",
         needPrinter: "Printer not connected yet: press “Connect printer” on the right, then “Print” here.", printing: "Printing …", done: "✓ printed", failed: "Error: ", dup: "This code was already processed.", unknown: "Unknown code (not a name tag).",
-        print: "Print", drop: "Discard", hLog: "Recent", dropped: "discarded", queued: n => `${n} more waiting`,
+        print: "Print", drop: "Discard", hLog: "Recent", printerOk: "● Printer connected", printerLost: "● Printer disconnected, reconnecting …", printerNone: "● Printer not connected yet: press “Connect printer”", dropped: "discarded", queued: n => `${n} more waiting`,
         hGuests: "Code for the guests", printQr: "Print QR code as label", editorOn: "Show editor", editorOff: "Hide editor", qrTitle: "Design your name tag!", qrUrlLabel: "Guest page address (QR code):", qrPrinted: "✓ label printed",
         tip: "Tip: keep the window visible and the notebook unlocked (camera and Bluetooth are not reliable when locked or asleep). The screen is kept awake." },
 };
@@ -113,6 +130,17 @@ const tx = (key, ...a) => { const v = TXT[lang][key]; return typeof v === "funct
 for (const [id, key] of [["h", "h"], ["mAuto", "mAuto"], ["mConfirm", "mConfirm"], ["hSettings", "hSettings"], ["hHand", "hHand"], ["handHint", "handHint"], ["cardPrint", "print"], ["cardDrop", "drop"], ["hLog", "hLog"], ["tip", "tip"], ["hGuests", "hGuests"], ["printQr", "printQr"], ["qrTitle", "qrTitle"], ["qrUrlLabel", "qrUrlLabel"]]) $(id).textContent = tx(key);
 $("hand").placeholder = tx("handPh");
 document.documentElement.lang = lang;
+
+// ---- Linkes Panel (Einstellungen, Protokoll): standardmäßig weggeblendet, per Knopf ein- und ausklappbar, gemerkt ----
+const SIDE_KEY = "meetupapp.stationSide";
+function setSide(open) {
+  $("side").hidden = !open;
+  $("sideToggle").setAttribute("aria-expanded", String(open));
+  try { localStorage.setItem(SIDE_KEY, open ? "open" : "closed"); } catch {}
+}
+$("sideToggle").textContent = "⚙"; $("sideToggle").title = $("sideToggle").ariaLabel = tx("sideOpen");
+$("sideToggle").addEventListener("click", () => setSide($("side").hidden));
+setSide((() => { try { return localStorage.getItem(SIDE_KEY) === "open"; } catch { return false; } })());
 
 // ---- Modus ----
 let mode = localStorage.getItem(MODE_KEY) === "auto" ? "auto" : "confirm";   // ohne Wahl: sicherer Modus mit Bestätigung
@@ -136,7 +164,50 @@ function fillApp(job) {
   const first = d.getElementById("firstOnly");
   if ((first.getAttribute("aria-pressed") === "true") !== job.f) first.click();
 }
-const printerConnected = () => appDoc().getElementById("print").dataset.connected === "true";
+const printerConnected = () => appDoc()?.getElementById("print")?.dataset.connected === "true";
+
+// ---- Drucker verbunden halten ----
+// Der Browser verbindet sich von selbst nur mit einem schon bekannten Gerät. Ist die Verbindung weg (Drucker aus und wieder an, außer Reichweite),
+// versucht die Station es alle paar Sekunden neu; die erste Verbindung nach dem Start braucht einmal den Klick auf „Connect printer“ (Browser-Vorgabe),
+// außer Chrome erinnert sich an das Gerät (getDevices).
+const appWin = () => frame.contentWindow;
+let reconnecting = false;
+function showPrinter() {
+  const on = printerConnected(), known = !on && appWin().eval("Boolean(device)");
+  $("printerState").textContent = tx(on ? "printerOk" : known ? "printerLost" : "printerNone");
+  $("printerState").className = on ? "ok" : "off";
+  return on;
+}
+async function adoptGrantedDevice() {   // Gerät, das der Nutzer früher erlaubt hat (Chrome: getDevices); ohne Unterstützung bleibt es beim Klick
+  const win = appWin();
+  const granted = (await win.navigator.bluetooth?.getDevices?.()) || [];
+  const prefixes = win.document.getElementById("btFilter").value.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
+  const found = granted.find(d => !prefixes.length || prefixes.some(p => (d.name || "").startsWith(p)));
+  if (!found) return false;
+  win.__granted = found;
+  win.eval("device = __granted; device.addEventListener('gattserverdisconnected', () => { txChar = null; updatePrinterUi(); })");
+  return true;
+}
+async function reconnectPrinter() {
+  if (reconnecting || printerConnected()) return printerConnected();
+  reconnecting = true;
+  try {
+    if (!appWin().eval("Boolean(device)")) await adoptGrantedDevice().catch(() => false);
+    if (appWin().eval("Boolean(device)")) await appWin().eval("ensureConnected()");
+  } catch { /* Drucker aus oder außer Reichweite: der nächste Versuch kommt */ }
+  reconnecting = false;
+  return showPrinter();
+}
+async function keepPrinter() {
+  if (busy) return;
+  try {
+    const was = printerConnected();
+    showPrinter();
+    if (!was && await reconnectPrinter() && queue.length && mode === "auto") pump();   // ein wartender Auftrag wird jetzt gedruckt
+  } catch { /* die App im Rahmen ist noch nicht geladen */ }
+}
+setInterval(keepPrinter, 4000);
+frame.addEventListener("load", () => setTimeout(keepPrinter, 500));
 
 // ---- Warteschlange ----
 const queue = [];          // gelesene, noch nicht gedruckte Aufträge
@@ -171,7 +242,7 @@ function pump() {
 
 async function printCurrent() {
   if (busy || !current) return;
-  if (!printerConnected()) { msg(tx("needPrinter"), true); return; }   // Verbinden braucht einen Klick von Hand (Browser-Vorgabe)
+  if (!printerConnected() && !(await reconnectPrinter())) { msg(tx("needPrinter"), true); return; }   // erst ein stiller Versuch; die erste Verbindung braucht einen Klick von Hand (Browser-Vorgabe)
   busy = true; msg(tx("printing")); $("cardPrint").disabled = true;
   const job = current, d = appDoc(), button = d.getElementById("print");
   try {
@@ -208,6 +279,21 @@ document.addEventListener("keydown", event => {
 
 // ---- Kamera ----
 let stream = null, scanTimer = null;
+// Gezeigt wird nur der erkannte Code (Ausschnitt mit etwas Rand), nie das ganze Kamerabild; nach kurzer Zeit verschwindet er wieder.
+let seenTimer = null;
+function showSeen(location, source) {
+  const xs = [location.topLeftCorner.x, location.topRightCorner.x, location.bottomRightCorner.x, location.bottomLeftCorner.x];
+  const ys = [location.topLeftCorner.y, location.topRightCorner.y, location.bottomRightCorner.y, location.bottomLeftCorner.y];
+  const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.3;   // quadratisch, 30 % Rand
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const sx = Math.max(0, cx - side / 2), sy = Math.max(0, cy - side / 2);
+  const out = $("seen"), size = Math.min(240, Math.round(side));
+  out.width = out.height = size;
+  out.getContext("2d").drawImage(source, sx, sy, Math.min(side, source.width - sx), Math.min(side, source.height - sy), 0, 0, size, size);
+  $("camBox").classList.add("seen");
+  clearTimeout(seenTimer); seenTimer = setTimeout(() => $("camBox").classList.remove("seen"), 2500);
+}
+
 async function cameraOn(quiet = false) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } });
@@ -223,14 +309,15 @@ async function cameraOn(quiet = false) {
     ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const code = jsQR(image.data, image.width, image.height, { inversionAttempts: "dontInvert" });
-    if (code?.data) accept(code.data);
+    if (code?.data) { showSeen(code.location, canvas); accept(code.data); }
   }, 250);
 }
 function cameraOff() {
   clearInterval(scanTimer); scanTimer = null;
   stream?.getTracks().forEach(track => track.stop()); stream = null;
-  $("video").srcObject = null; $("camBox").classList.remove("on"); $("cam").textContent = tx("camOn");
+  $("video").srcObject = null; $("camBox").classList.remove("on", "seen"); $("cam").textContent = tx("camOn");
 }
+$("camHint").textContent = tx("camHint");
 $("cam").textContent = tx("camOn");
 $("cam").addEventListener("click", () => (stream ? cameraOff() : cameraOn()));
 cameraOn(true);   // das Kamerabild steht oben über der Etikett-Vorschau; schon erlaubt: startet von selbst

@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { mockPrinter, parsePackets } = require("./helpers");
 
 // Der simulierte Drucker lebt im Rahmen der App, nicht in der Station-Seite
-const openSettings = page => page.evaluate(() => { document.getElementById("settings").open = true; });
+const openSettings = async page => { if (await page.locator("#side").isHidden()) await page.click("#sideToggle"); };   // das linke Panel ist standardmäßig zu
 const scan = async (page, code) => { await openSettings(page); await page.fill("#hand", code); await page.press("#hand", "Enter"); };
 const sentBytes = page => page.evaluate(() => document.getElementById("app").contentWindow.__sent.length);
 
@@ -187,7 +187,8 @@ test("station: lean view shows only the preview and the QR code next to it, the 
   await expect(app.locator("#print")).toBeVisible();        // Druckknopf
   for (const hidden of ["#form", ".people", ".settings", "#openViewTop", "#roomBtn"]) await expect(app.locator(hidden)).toBeHidden();
   await expect(page.locator("#qrBig svg")).toBeVisible();   // QR-Code zur Gäste-Seite
-  expect(await page.evaluate(() => document.getElementById("settings").open)).toBe(false);   // Einstellungen eingeklappt
+  await expect(page.locator("#side")).toBeHidden();   // linkes Panel standardmäßig weg
+  await expect(page.locator("#strip")).toBeVisible(); // Status und Bestätigung bleiben sichtbar
   const cam = await page.locator("#camBox").boundingBox(), shown = await page.locator("#app").boundingBox();
   expect(cam.y + cam.height).toBeLessThanOrEqual(shown.y + 1);   // Kamerabild oben, über der Vorschau
   expect(cam.width).toBeLessThan(1280 * 0.13);   // klein: etwa ein Zehntel der Bildschirmbreite
@@ -235,4 +236,53 @@ test("station: the guest QR code can be printed as a label through the app", asy
   await page.click("#printQr");
   await expect(page.locator("#log li").first()).toContainText("✓", { timeout: 30000 });
   expect(parsePackets(await appSent(page)).filter(p => p.cmd === 0xA2).length).toBeGreaterThan(0);
+});
+
+test("station: shows the printer state and reconnects by itself after the connection is lost", async ({ page }) => {
+  await mockPrinter(page);
+  await page.goto("/station.html");
+  await expect(page.locator("#printerState")).toHaveClass(/off/);   // noch nie verbunden: Hinweis auf „Connect printer“
+  await connectApp(page);
+  await expect(page.locator("#printerState")).toHaveClass(/ok/, { timeout: 10000 });
+  // Verbindung abreißen lassen (Drucker aus, außer Reichweite); das Wiederverbinden gelingt wieder
+  await page.frameLocator("#app").locator("#print").evaluate(() => {
+    const win = document.defaultView, g = win.eval("device.gatt"), connect = g.connect.bind(g);
+    g.connect = async () => { g.connected = true; win.__reconnects = (win.__reconnects || 0) + 1; return connect(); };
+    g.connected = false; win.eval("txChar = null; updatePrinterUi()");
+  });
+  await expect.poll(() => page.evaluate(() => document.getElementById("app").contentWindow.__reconnects || 0), { timeout: 15000 }).toBeGreaterThan(0);   // die Station hat von selbst neu verbunden
+  await expect(page.locator("#printerState")).toHaveClass(/ok/);
+});
+
+test("station, automatic mode: a code scanned while the connection is lost is printed after reconnecting", async ({ page }) => {
+  await mockPrinter(page);
+  const code = await guestCode(page, { name: "Ida" });
+  await page.goto("/station.html");
+  await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "auto"));
+  await page.reload();
+  await connectApp(page);
+  await page.frameLocator("#app").locator("#print").evaluate(() => {
+    const win = document.defaultView, g = win.eval("device.gatt"), connect = g.connect.bind(g);
+    g.connect = async () => { g.connected = true; return connect(); };
+    g.connected = false; win.eval("txChar = null; updatePrinterUi()");
+  });
+  await scan(page, code);
+  await expect(page.locator("#log li")).toHaveCount(1, { timeout: 20000 });
+});
+
+test("station: the camera picture itself is never shown, only the detected code", async ({ page }) => {
+  await page.goto("/station.html");
+  expect(await page.locator("#video").boundingBox().then(box => box.width * box.height)).toBeLessThanOrEqual(1);   // das Kamerabild ist unsichtbar
+  await expect(page.locator("#seen")).toBeHidden();
+  // erkannter Code: nur dieser Ausschnitt erscheint, nicht das ganze Bild
+  await page.evaluate(() => {
+    const frame = document.createElement("canvas"); frame.width = 800; frame.height = 600;
+    const g = frame.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(0, 0, 800, 600);   // der Rest des Bildes (z. B. Gesichter) ist rot
+    g.fillStyle = "#000"; g.fillRect(300, 200, 100, 100);                                 // der Code
+    showSeen({ topLeftCorner: { x: 300, y: 200 }, topRightCorner: { x: 400, y: 200 }, bottomRightCorner: { x: 400, y: 300 }, bottomLeftCorner: { x: 300, y: 300 } }, frame);
+  });
+  await expect(page.locator("#seen")).toBeVisible();
+  const crop = await page.evaluate(() => { const c = document.getElementById("seen"); return { w: c.width, h: c.height }; });
+  expect(crop.w).toBeLessThanOrEqual(240);   // ein kleiner Ausschnitt, nicht 800 x 600
+  await expect(page.locator("#seen")).toBeHidden({ timeout: 6000 });   // verschwindet nach kurzer Zeit wieder
 });

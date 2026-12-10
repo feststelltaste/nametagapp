@@ -91,7 +91,7 @@ test("the preview shows the zoom at once: same label width, shorter length, smal
   await page.click('#zoom [data-zoom="0.5"]');
   const half = await shown();
   expect(Math.abs(half.cssHeight - one.cssHeight)).toBeLessThanOrEqual(2);       // Etikettenbreite bleibt gleich
-  expect(half.cssWidth).toBeLessThan(one.cssWidth * 0.6);                        // nur die Länge wird kürzer
+  expect(half.cssWidth).toBeLessThan(one.cssWidth * 0.7);                        // nur die Länge wird kürzer (feste Ränder und Papier-Enden bleiben)
   expect(half.ink).toBeLessThan(one.ink * 0.6);                                  // Schrift deutlich kleiner
   await page.click('#zoom [data-zoom="1"]');
   const back = await shown();
@@ -118,29 +118,32 @@ test("reversing the direction rotates the print image by 180°", async ({ page }
   expect(await page.evaluate(() => printSource.toDataURL())).not.toBe(normal);
 });
 
-test("side margins: 0.5 cm by default, 0 and 1 cm possible, constant on paper whatever the zoom", async ({ page }) => {
+// Seitenränder gibt es links und rechts getrennt (0, 0.5, 0.8, 1, 1.5 cm); beide Seiten auf denselben Wert setzen
+const setMargins = async (page, cm) => { for (const side of ["Left", "Right"]) await page.click(`#margins${side} [data-cm="${cm}"]`); };
+
+test("side margins: 0 cm by default on both sides, constant on paper whatever the zoom", async ({ page }) => {
   await fillLabel(page);
-  await expect(page.locator('#margins [data-cm="0.5"]')).toHaveAttribute("aria-pressed", "true");   // Standard
-  const length = async cm => { await page.click(`#margins [data-cm="${cm}"]`); return printHeight(page); };
+  for (const side of ["Left", "Right"]) await expect(page.locator(`#margins${side} [data-cm="0"]`)).toHaveAttribute("aria-pressed", "true");   // Standard
+  const length = async cm => { await setMargins(page, cm); return printHeight(page); };
   const [zero, half, one] = [await length("0"), await length("0.5"), await length("1")];
   expect(Math.abs((half - zero) - 80)).toBeLessThanOrEqual(2);   // 2 x 0,5 cm = 80 Punkte mehr Länge
   expect(Math.abs((one - zero) - 160)).toBeLessThanOrEqual(2);   // 2 x 1 cm = 160 Punkte
   // der Rand bleibt auch bei kleinerer Schrift gleich groß (gedruckt), nur der Text wird kleiner
   await page.click('#zoom [data-zoom="0.5"]');
   const smallOne = await printHeight(page);
-  await page.click('#margins [data-cm="0"]');
+  await setMargins(page, "0");
   const smallZero = await printHeight(page);
   expect(Math.abs((smallOne - smallZero) - 160)).toBeLessThanOrEqual(3);
   // gewählter Rand bleibt nach dem Neuladen
-  await page.click('#margins [data-cm="1"]');
+  await setMargins(page, "1");
   await page.reload();
-  await expect(page.locator('#margins [data-cm="1"]')).toHaveAttribute("aria-pressed", "true");
+  for (const side of ["Left", "Right"]) await expect(page.locator(`#margins${side} [data-cm="1"]`)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("with 0 cm side margins the text reaches the label ends", async ({ page }) => {
   await fillLabel(page, { title: "Software Architecture Meetup Nürnberg" });
   const gap = async cm => {
-    await page.click(`#margins [data-cm="${cm}"]`);
+    await setMargins(page, cm);
     return page.evaluate(() => {
       const { data, width, height } = printSource.getContext("2d").getImageData(0, 0, printSource.width, printSource.height);
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[(y * width + x) * 4] === 0) return y;   // erste schwarze Zeile entlang des Papiers
