@@ -1,0 +1,14 @@
+{
+  "name": "nametagapp",
+  "version": "1.0.0",
+  "description": "A small app for creating name tags with a Cat thermal printer (Web Bluetooth). The app itself needs no build and no dependencies; Playwright is only used for the tests.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node tests/serve.js",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1"
+  }
+}
