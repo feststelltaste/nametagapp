@@ -2,6 +2,8 @@ const { test, expect } = require("@playwright/test");
 const { mockPrinter, parsePackets } = require("./helpers");
 
 // Der simulierte Drucker lebt im Rahmen der App, nicht in der Station-Seite
+const openSettings = page => page.evaluate(() => { document.getElementById("settings").open = true; });
+const scan = async (page, code) => { await openSettings(page); await page.fill("#hand", code); await page.press("#hand", "Enter"); };
 const sentBytes = page => page.evaluate(() => document.getElementById("app").contentWindow.__sent.length);
 
 // Gast-Code erzeugen wie guest.html und in die Station "scannen" (Handscanner-Feld = Tastatureingabe + Enter)
@@ -44,7 +46,7 @@ test("station, confirmation mode: fills the app, prints only after the click", a
   await page.goto("/station.html");
   await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "confirm"));
   await page.reload();
-  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await scan(page, code);
   await expect(page.locator("#cardName")).toHaveText("Anna Schmidt");
   const app = page.frameLocator("#app");
   await expect(app.locator("#name")).toHaveValue("Anna Schmidt");
@@ -63,11 +65,11 @@ test("station, automatic mode: prints right after reading; the same code twice p
   await page.reload();
   await page.frameLocator("#app").locator("#print").click();   // einmal Drucker verbinden
   await page.waitForFunction(() => document.getElementById("app").contentDocument.getElementById("print").dataset.connected === "true");
-  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await scan(page, code);
   await expect(page.locator("#log li")).toHaveCount(1);
   const sent = await sentBytes(page);
   expect(sent).toBeGreaterThan(0);
-  await page.fill("#hand", code); await page.press("#hand", "Enter");   // dasselbe Handy noch einmal
+  await scan(page, code);   // dasselbe Handy noch einmal
   await page.waitForTimeout(800);
   await expect(page.locator("#log li")).toHaveCount(1);
   expect(await sentBytes(page)).toBe(sent);
@@ -79,7 +81,7 @@ test("station, automatic mode without a connected printer asks to connect instea
   await page.goto("/station.html");
   await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "auto"));
   await page.reload();
-  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await scan(page, code);
   await expect(page.locator("#msg")).toHaveClass(/err/);
   await expect(page.locator("#cardName")).toHaveText("Clara");
 });
@@ -185,8 +187,13 @@ test("station: lean view shows only the preview and the QR code next to it, the 
   await expect(app.locator("#print")).toBeVisible();        // Druckknopf
   for (const hidden of ["#form", ".people", ".settings", "#openViewTop", "#roomBtn"]) await expect(app.locator(hidden)).toBeHidden();
   await expect(page.locator("#qrBig svg")).toBeVisible();   // QR-Code zur Gäste-Seite
+  expect(await page.evaluate(() => document.getElementById("settings").open)).toBe(false);   // Einstellungen eingeklappt
+  const cam = await page.locator("#camBox").boundingBox(), shown = await page.locator("#app").boundingBox();
+  expect(cam.y + cam.height).toBeLessThanOrEqual(shown.y + 1);   // Kamerabild oben, über der Vorschau
+  expect(cam.width).toBeLessThan(1280 * 0.13);   // klein: etwa ein Zehntel der Bildschirmbreite
   const preview = await page.locator("#app").boundingBox(), qr = await page.locator("#qrPanel").boundingBox();
   expect(qr.x).toBeGreaterThanOrEqual(preview.x + preview.width - 1);   // rechts neben der Vorschau
+  await openSettings(page);
   await page.click("#editorToggle");
   await expect(app.locator("#form")).toBeVisible();
   await expect(app.locator(".settings")).toBeVisible();
@@ -198,7 +205,7 @@ test("station: the QR code follows the address, which is shared with the poster"
   await page.goto("/station.html");
   await expect(page.locator("#qrUrlShown")).toHaveText("feststelltaste.github.io/nametagapp/guest.html");   // auf localhost: die öffentliche Seite
   const before = await page.locator("#qrBig").innerHTML();
-  await page.fill("#qrUrl", "https://example.org/x/guest.html");
+  await openSettings(page); await page.fill("#qrUrl", "https://example.org/x/guest.html");
   await expect(page.locator("#qrUrlShown")).toHaveText("example.org/x/guest.html");
   expect(await page.locator("#qrBig").innerHTML()).not.toBe(before);
   await page.goto("/poster.html");
@@ -212,7 +219,7 @@ test("station: a scanned guest code still fills the (hidden) editor and prints",
   await page.evaluate(() => localStorage.setItem("meetupapp.stationMode", "auto"));
   await page.reload();
   await connectApp(page);
-  await page.fill("#hand", code); await page.press("#hand", "Enter");
+  await scan(page, code);
   await expect(page.locator("#log li")).toHaveCount(1, { timeout: 30000 });
   expect(await sentBytes(page)).toBeGreaterThan(0);
 });
@@ -220,6 +227,7 @@ test("station: a scanned guest code still fills the (hidden) editor and prints",
 test("station: the guest QR code can be printed as a label through the app", async ({ page }) => {
   await mockPrinter(page);
   await page.goto("/station.html");
+  await openSettings(page);
   await appSet(page, "printerType", "cat");   // der simulierte Drucker hat beide Dienste: die Automatik würde Phomemo wählen
   await page.click("#printQr");
   await expect(page.locator("#msg")).toHaveClass(/err/);   // Drucker noch nicht verbunden

@@ -8,6 +8,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("sends a valid Cat-Printer job: packet format, checksums, one row packet per image row", async ({ page }) => {
+  // Der simulierte Drucker hat beide Dienste (AE30 und FF00): die Automatik würde Phomemo wählen. Hier wird das Cat-Protokoll geprüft.
+  await page.evaluate(() => { const type = document.getElementById("printerType"); type.value = "cat"; type.dispatchEvent(new Event("change", { bubbles: true })); });
   await clickPrint(page);
   await waitForPrintDone(page);
   const packets = parsePackets(await page.evaluate(() => window.__sent));

@@ -11,9 +11,17 @@
   html, body { height:100%; margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; }
   body { display:flex; }
   aside { flex:none; width:340px; padding:14px; overflow:auto; border-right:1px solid var(--line); background:#fff; }
-  iframe { flex:1; min-width:0; border:0; height:100%; }
+  #center { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; }
+  #camBox { position:relative; flex:none; align-self:center; width:10vw; min-width:96px; aspect-ratio:4 / 3; margin:8px 0 4px; border-radius:8px; overflow:hidden; background:#1c1917; }   /* klein: etwa ein Zehntel der Bildschirmbreite, oben mittig über der Vorschau */
+  #camBox video { display:block; width:100%; height:100%; object-fit:cover; }
+  #camBox #cam { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); width:90%; background:#fff; font-size:.7rem; padding:4px 6px; line-height:1.2; }
+  #camBox.on #cam { left:auto; top:auto; right:4px; bottom:4px; transform:none; width:auto; opacity:0; }   /* mit laufender Kamera nur beim Darüberfahren sichtbar */
+  #camBox.on:hover #cam, #camBox.on #cam:focus-visible { opacity:.9; }
+  iframe { flex:1; min-height:0; width:100%; border:0; }
+  details#settings { margin-top:16px; border-top:1px solid var(--line); padding-top:8px; }
+  details#settings summary { cursor:pointer; font-weight:600; color:var(--muted); }
   #qrPanel { flex:none; width:min(34vw, 420px); padding:18px 16px; overflow:auto; border-left:1px solid var(--line); background:#fff; text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
-  #qrPanel h2 { margin:0; font-size:clamp(1.2rem, 2.4vw, 1.9rem); font-weight:900; line-height:1.15; }
+  #qrPanel h2 { margin:0; font-size:clamp(1.05rem, 1.7vw, 1.5rem); font-weight:900; line-height:1.15; overflow-wrap:anywhere; }
   #qrBig { width:100%; }
   #qrBig svg { display:block; width:100%; height:auto; }
   #qrUrlShown { font:500 .8rem "Roboto Mono", ui-monospace, monospace; color:var(--muted); word-break:break-all; }
@@ -24,7 +32,6 @@
   button { font:inherit; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--fg); cursor:pointer; }
   button.go { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
   button:disabled { opacity:.5; cursor:default; }
-  video { display:block; width:100%; border-radius:8px; background:#000; margin-top:8px; }
   input[type=text] { width:100%; font:inherit; padding:8px; border:1px solid var(--line); border-radius:8px; }
   .small { font-size:.82rem; color:var(--muted); }
   #card { margin-top:10px; padding:10px 12px; border:2px solid var(--accent); border-radius:10px; }
@@ -36,38 +43,41 @@
   #log { margin:6px 0 0; padding:0; list-style:none; font-size:.85rem; }
   #log li { padding:3px 0; border-bottom:1px solid var(--line); }
   [hidden] { display:none !important; }
-  @media (max-width: 800px) { body { flex-direction:column; } #qrPanel { width:auto; border-left:0; border-top:1px solid var(--line); } aside { width:auto; max-height:50%; border-right:0; border-bottom:1px solid var(--line); } }
+  @media (max-width: 800px) { body { flex-direction:column; } #qrPanel { width:auto; border-left:0; border-top:1px solid var(--line); } aside { width:auto; max-height:38%; border-right:0; border-bottom:1px solid var(--line); } }
 </style>
 </head>
 <body>
 <aside>
   <h1 id="h"></h1>
-  <fieldset>
-    <label><input type="radio" name="mode" value="auto"> <span id="mAuto"></span></label>
-    <label><input type="radio" name="mode" value="confirm"> <span id="mConfirm"></span></label>
-  </fieldset>
-  <h2 id="hScan"></h2>
-  <button type="button" id="cam"></button>
-  <video id="video" playsinline muted hidden></video>
-  <canvas id="grab" hidden></canvas>
-  <h2 id="hHand"></h2>
-  <input type="text" id="hand" autocomplete="off" spellcheck="false">
-  <div class="small" id="handHint"></div>
   <div id="msg" role="status"></div>
   <div id="card" hidden>
     <div class="who" id="cardName"></div>
     <div class="small" id="cardMore"></div>
     <div class="btns"><button type="button" class="go" id="cardPrint"></button><button type="button" id="cardDrop"></button></div>
   </div>
-  <h2 id="hGuests"></h2>
-  <div class="btns2"><button type="button" id="printQr"></button> <button type="button" id="editorToggle" aria-pressed="false"></button></div>
-  <label class="small" for="qrUrl" id="qrUrlLabel" style="display:block;margin-top:8px"></label>
-  <input type="text" id="qrUrl" spellcheck="false">
   <h2 id="hLog"></h2>
   <ul id="log"></ul>
-  <p class="small" id="tip"></p>
+  <details id="settings">
+    <summary id="hSettings"></summary>
+    <fieldset>
+      <label><input type="radio" name="mode" value="auto"> <span id="mAuto"></span></label>
+      <label><input type="radio" name="mode" value="confirm"> <span id="mConfirm"></span></label>
+    </fieldset>
+    <h2 id="hHand"></h2>
+    <input type="text" id="hand" autocomplete="off" spellcheck="false">
+    <div class="small" id="handHint"></div>
+    <h2 id="hGuests"></h2>
+    <label class="small" for="qrUrl" id="qrUrlLabel" style="display:block"></label>
+    <input type="text" id="qrUrl" spellcheck="false">
+    <div class="btns2" style="margin-top:8px"><button type="button" id="printQr"></button> <button type="button" id="editorToggle" aria-pressed="false"></button></div>
+    <p class="small" id="tip"></p>
+  </details>
 </aside>
-<iframe id="app" src="index.html" allow="bluetooth; fullscreen" title="NametagApp"></iframe>
+<div id="center">
+  <div id="camBox"><video id="video" playsinline muted></video><button type="button" id="cam"></button></div>
+  <iframe id="app" src="index.html" allow="bluetooth; fullscreen" title="NametagApp"></iframe>
+</div>
+<canvas id="grab" hidden></canvas>
 <section id="qrPanel" aria-label="QR code">
   <h2 id="qrTitle"></h2>
   <div id="qrBig"></div>
@@ -85,13 +95,13 @@ const $ = id => document.getElementById(id);
 const frame = $("app");
 const MODE_KEY = "meetupapp.stationMode";
 const TXT = {
-  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hScan: "Kamera", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
+  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hSettings: "Einstellungen", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
         hHand: "Handscanner", handPh: "Hier hineinklicken, dann scannen", handHint: "Ein USB-Handscanner „tippt“ den Code samt Enter in dieses Feld.", ready: "Bereit. Zeige einen Code vor der Kamera.",
         needPrinter: "Drucker noch nicht verbunden: rechts „Connect printer“ drücken, dann hier „Drucken“.", printing: "Druckt …", done: "✓ gedruckt", failed: "Fehler: ", dup: "Dieser Code wurde schon verarbeitet.", unknown: "Unbekannter Code (kein Namensschild).",
         print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", dropped: "verworfen", queued: n => `${n} weitere warten`,
         hGuests: "Code für die Gäste", printQr: "QR-Code als Etikett drucken", editorOn: "Editor einblenden", editorOff: "Editor ausblenden", qrTitle: "Gestalte dein Namensschild!", qrUrlLabel: "Adresse der Gäste-Seite (QR-Code):", qrPrinted: "✓ Etikett gedruckt",
         tip: "Tipp: Fenster sichtbar und das Notebook entsperrt lassen (gesperrt oder im Standby arbeiten Kamera und Bluetooth nicht zuverlässig). Der Bildschirm wird wachgehalten." },
-  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hScan: "Camera", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
+  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hSettings: "Settings", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
         hHand: "Handheld scanner", handPh: "Click here, then scan", handHint: "A USB handheld scanner “types” the code plus Enter into this field.", ready: "Ready. Show a code to the camera.",
         needPrinter: "Printer not connected yet: press “Connect printer” on the right, then “Print” here.", printing: "Printing …", done: "✓ printed", failed: "Error: ", dup: "This code was already processed.", unknown: "Unknown code (not a name tag).",
         print: "Print", drop: "Discard", hLog: "Recent", dropped: "discarded", queued: n => `${n} more waiting`,
@@ -100,7 +110,7 @@ const TXT = {
 };
 let lang = (localStorage.getItem("meetupapp.lang") || navigator.language || "en").startsWith("de") ? "de" : "en";
 const tx = (key, ...a) => { const v = TXT[lang][key]; return typeof v === "function" ? v(...a) : v; };
-for (const [id, key] of [["h", "h"], ["mAuto", "mAuto"], ["mConfirm", "mConfirm"], ["hScan", "hScan"], ["hHand", "hHand"], ["handHint", "handHint"], ["cardPrint", "print"], ["cardDrop", "drop"], ["hLog", "hLog"], ["tip", "tip"], ["hGuests", "hGuests"], ["printQr", "printQr"], ["qrTitle", "qrTitle"], ["qrUrlLabel", "qrUrlLabel"]]) $(id).textContent = tx(key);
+for (const [id, key] of [["h", "h"], ["mAuto", "mAuto"], ["mConfirm", "mConfirm"], ["hSettings", "hSettings"], ["hHand", "hHand"], ["handHint", "handHint"], ["cardPrint", "print"], ["cardDrop", "drop"], ["hLog", "hLog"], ["tip", "tip"], ["hGuests", "hGuests"], ["printQr", "printQr"], ["qrTitle", "qrTitle"], ["qrUrlLabel", "qrUrlLabel"]]) $(id).textContent = tx(key);
 $("hand").placeholder = tx("handPh");
 document.documentElement.lang = lang;
 
@@ -185,13 +195,24 @@ $("cardDrop").addEventListener("click", () => { if (busy || !current) return; lo
 // ---- Handscanner: tippt den Code und Enter in das Feld ----
 $("hand").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); accept($("hand").value); $("hand").value = ""; } });
 
+// Auch ohne Klick ins Feld: ein Handscanner tippt den Code in wenigen Millisekunden und beendet ihn mit Enter. Langsames Tippen eines Menschen wird verworfen.
+let burst = "", burstAt = 0;
+document.addEventListener("keydown", event => {
+  if (event.target.closest?.("input, textarea, select")) return;
+  const now = Date.now();
+  if (now - burstAt > 80) burst = "";
+  burstAt = now;
+  if (event.key === "Enter") { if (burst) accept(burst); burst = ""; }
+  else if (event.key.length === 1) burst += event.key;
+});
+
 // ---- Kamera ----
 let stream = null, scanTimer = null;
-async function cameraOn() {
+async function cameraOn(quiet = false) {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } });
-  } catch (error) { msg(tx("camFail") + error.message, true); return; }
-  $("video").srcObject = stream; $("video").hidden = false; await $("video").play();
+  } catch (error) { if (!quiet) msg(tx("camFail") + error.message, true); return; }   // beim automatischen Start still: ohne Kamera dient der Handscanner
+  $("video").srcObject = stream; await $("video").play(); $("camBox").classList.add("on");
   $("cam").textContent = tx("camOff");
   const canvas = $("grab"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   scanTimer = setInterval(() => {
@@ -208,10 +229,11 @@ async function cameraOn() {
 function cameraOff() {
   clearInterval(scanTimer); scanTimer = null;
   stream?.getTracks().forEach(track => track.stop()); stream = null;
-  $("video").hidden = true; $("video").srcObject = null; $("cam").textContent = tx("camOn");
+  $("video").srcObject = null; $("camBox").classList.remove("on"); $("cam").textContent = tx("camOn");
 }
 $("cam").textContent = tx("camOn");
 $("cam").addEventListener("click", () => (stream ? cameraOff() : cameraOn()));
+cameraOn(true);   // das Kamerabild steht oben über der Etikett-Vorschau; schon erlaubt: startet von selbst
 
 // ---- QR-Code für die Gäste: einblenden (Handys scannen den Bildschirm) oder als Etikett drucken ----
 function drawGuestQr() {
