@@ -323,3 +323,16 @@ for (const [width, height] of [[1920, 1080], [1536, 740], [1280, 600]]) {
     expect(qr.width).toBeLessThanOrEqual(height * 0.37);   // der QR-Code bleibt klein
   });
 }
+
+test("station: the camera field sits exactly in the middle at the top and points up to the camera", async ({ page }) => {
+  for (const [width, height] of [[1920, 1080], [1536, 740]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/station.html");
+    const cam = await page.locator("#camBox").boundingBox();
+    expect(Math.abs(cam.x + cam.width / 2 - width / 2)).toBeLessThanOrEqual(1);   // genau in der Bildschirmmitte, nicht nur in der Mitte der linken Spalte
+    expect(cam.y).toBeLessThanOrEqual(10);                                          // ganz oben, bei der Webcam
+  }
+  await page.evaluate(() => document.getElementById("camBox").classList.add("on"));   // so sieht es mit laufender Kamera aus
+  await expect(page.locator("#camHint")).toBeVisible();
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById("camHint"), "::before").content)).toContain("▲");   // Pfeil nach oben
+});
