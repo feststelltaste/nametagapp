@@ -22,7 +22,7 @@
   .rolls button[aria-pressed="true"] { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, #fff); }
   .chips button { font-size:.9rem; font-family:"Roboto Mono", ui-monospace, monospace; color:var(--muted); }
   .textlink { font:inherit; font-size:.85rem; margin-top:6px; padding:0; border:0; background:none; color:var(--muted); text-decoration:underline; cursor:pointer; }
-  .tagwrap { position:relative; display:block; width:fit-content; max-width:100%; margin:16px auto 6px; filter:drop-shadow(0 1px 2px rgba(0,0,0,.25)) drop-shadow(0 4px 14px rgba(0,0,0,.08)); }
+  .tagwrap { position:relative; display:block; width:fit-content; max-width:calc(100% - 24px); margin:16px auto 6px; filter:drop-shadow(0 1px 2px rgba(0,0,0,.25)) drop-shadow(0 4px 14px rgba(0,0,0,.08)); }
   .tagwrap::before { content:""; position:absolute; left:2.5px; right:2.5px; top:-9px; bottom:-9px; background:#f0e6d0; border-block:1px solid #e2d5b8; }   /* Trägerpapier wie in der App */
   .tagwrap canvas { position:relative; display:block; max-width:100%; height:auto; background:#fff; }
   input[readonly] { background:#fafaf9; cursor:default; caret-color:transparent; }   /* das Adjektiv wird nur gewürfelt, nicht getippt */
@@ -178,8 +178,8 @@ let previewTimer = null;
 async function drawPreview() {
   await Label.loadFonts();   // nie mit Ersatzschrift zeichnen
   const model = { title: "", greeting: $("greeting").value, name: $("name").value, firstOnly: false, tags: TagCode.normalizeTags($("tags").value),
-                  autoLength: true, lengthMm: 80, zoom: 1, sideLeftCm: 0, sideRightCm: 0, printerMarginCm: 0 };
-  const art = Label.previewCanvas(Label.plan(model), 1, 0, false);
+                  autoLength: true, lengthMm: 80, zoom: 1, sideLeftCm: 0, sideRightCm: 0, printerMarginCm: 0.8 };   // 0,8 cm leeres Papier an beiden Enden, wie die Vorschau der App (der Drucker lässt es von selbst frei)
+  const art = Label.previewCanvas(Label.plan(model), 1, Label.printerMarginDots(model), true);   // gestrichelt: wo der Druck beginnt
   for (const id of ["previewForm", "previewResult"]) {
     const canvas = $(id); canvas.width = art.width; canvas.height = art.height;
     canvas.getContext("2d").drawImage(art, 0, 0);
