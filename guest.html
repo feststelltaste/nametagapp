@@ -42,7 +42,6 @@
     <p id="intro"></p>
     <label for="name" id="lName"></label>
     <input type="text" id="name" maxlength="60" required>
-    <label class="inline"><input type="checkbox" id="first" checked> <span id="lFirst"></span></label>
     <label for="greeting" id="lGreeting"></label>
     <input type="text" id="greeting" maxlength="80">
     <div class="rolls">
@@ -76,16 +75,16 @@
 // Gast: tippt Name & Co. ein, die Seite zeigt einen QR-Code, den die Druckstation mit ihrer Kamera liest. Es wird nichts gesendet oder gespeichert.
 const $ = id => document.getElementById(id);
 const TXT = {
-  de: { h: "Dein Namensschild", intro: "Trag deinen Namen ein und halte dann den QR-Code an die Kamera der Druckstation.", name: "Name", first: "Nur den Vornamen drucken", greeting: "Zwischenzeile", tags: "Hashtags", show: "QR-Code anzeigen", male: "Männliche Form (Großartiger)", female: "Weibliche Form (Großartige)", dice1: "Zufälliges Adjektiv", dice2: "Zwei zufällige Adjektive", dice3: "Drei zufällige Adjektive", more: "Andere Ideen",
+  de: { h: "Dein Namensschild", intro: "Trag deinen Namen ein und halte dann den QR-Code an die Kamera der Druckstation.", name: "Name", greeting: "Zwischenzeile", tags: "Hashtags", show: "QR-Code anzeigen", male: "Männliche Form (Großartiger)", female: "Weibliche Form (Großartige)", dice1: "Zufälliges Adjektiv", dice2: "Zwei zufällige Adjektive", dice3: "Drei zufällige Adjektive", more: "Andere Ideen",
         notice: "Datenschutz: Deine Eingaben bleiben auf diesem Handy und werden nur als QR-Code angezeigt. Es wird nichts an einen Server gesendet.", h2: "Zeig diesen Code der Druckstation", hold: "Halte das Handy ruhig vor die Kamera. Helligkeit hochdrehen hilft.", edit: "Etwas ändern" },
-  en: { h: "Your name tag", intro: "Enter your name, then hold the QR code up to the print station's camera.", name: "Name", first: "Print only my first name", greeting: "Intro line", tags: "Hashtags", show: "Show QR code", male: "Male form", female: "Female form", dice1: "Random adjective", dice2: "Two random adjectives", dice3: "Three random adjectives", more: "Other ideas",
+  en: { h: "Your name tag", intro: "Enter your name, then hold the QR code up to the print station's camera.", name: "Name", greeting: "Intro line", tags: "Hashtags", show: "Show QR code", male: "Male form", female: "Female form", dice1: "Random adjective", dice2: "Two random adjectives", dice3: "Three random adjectives", more: "Other ideas",
         notice: "Privacy: what you type stays on this phone and is only shown as a QR code. Nothing is sent to a server.", h2: "Show this code to the print station", hold: "Hold your phone steady in front of the camera. Turning the brightness up helps.", edit: "Change something" },
 };
 let lang = (localStorage.getItem("meetupapp.lang") || navigator.language || "en").startsWith("de") ? "de" : "en";
 const apply = () => {
   const x = TXT[lang];
   document.documentElement.lang = lang;
-  for (const [id, key] of [["h", "h"], ["intro", "intro"], ["lName", "name"], ["lFirst", "first"], ["lGreeting", "greeting"], ["lTags", "tags"], ["show", "show"], ["moreIdeas", "more"], ["notice", "notice"], ["h2", "h2"], ["hold", "hold"], ["edit", "edit"]]) $(id).textContent = x[key];
+  for (const [id, key] of [["h", "h"], ["intro", "intro"], ["lName", "name"], ["lGreeting", "greeting"], ["lTags", "tags"], ["show", "show"], ["moreIdeas", "more"], ["notice", "notice"], ["h2", "h2"], ["hold", "hold"], ["edit", "edit"]]) $(id).textContent = x[key];
   for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
   for (const [id, key] of [["genderM", "male"], ["genderF", "female"], ["dice", "dice1"], ["dice2", "dice2"], ["dice3", "dice3"]]) $(id).title = $(id).ariaLabel = x[key];
   newIdeas();
@@ -172,7 +171,7 @@ apply();
 let previewTimer = null;
 async function drawPreview() {
   await Label.loadFonts();   // nie mit Ersatzschrift zeichnen
-  const model = { title: "", greeting: $("greeting").value, name: $("name").value, firstOnly: $("first").checked, tags: TagCode.normalizeTags($("tags").value),
+  const model = { title: "", greeting: $("greeting").value, name: $("name").value, firstOnly: false, tags: TagCode.normalizeTags($("tags").value),
                   autoLength: true, lengthMm: 80, zoom: 1, sideLeftCm: 0, sideRightCm: 0, printerMarginCm: 0 };
   const art = Label.previewCanvas(Label.plan(model), 1, 0, false);
   for (const id of ["previewForm", "previewResult"]) {
@@ -182,7 +181,7 @@ async function drawPreview() {
   $("previewResult").setAttribute("aria-label", [$("name").value.trim(), $("greeting").value.trim(), TagCode.normalizeTags($("tags").value)].filter(Boolean).join(", "));
 }
 const schedulePreview = () => { clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 120); };
-for (const id of ["name", "greeting", "tags", "first"]) $(id).addEventListener("input", schedulePreview);
+for (const id of ["name", "greeting", "tags"]) $(id).addEventListener("input", schedulePreview);
 $("ideas").addEventListener("click", schedulePreview);
 for (const id of ["dice", "dice2", "dice3", "genderM", "genderF"]) $(id).addEventListener("click", schedulePreview);
 drawPreview();
@@ -192,7 +191,7 @@ $("form").addEventListener("submit", event => {
   event.preventDefault();
   $("tags").value = TagCode.normalizeTags($("tags").value);   // egal wie eingegeben: es kommen Hashtags heraus ("java, Kotlin #Cloud" -> "#java #Kotlin #Cloud")
   drawPreview();   // so wird es gedruckt
-  $("qr").innerHTML = TagCode.qrSvg(TagCode.encode({ n: $("name").value, g: $("greeting").value, t: $("tags").value, f: $("first").checked }));
+  $("qr").innerHTML = TagCode.qrSvg(TagCode.encode({ n: $("name").value, g: $("greeting").value, t: $("tags").value, f: false }));   // der Name wird so gedruckt, wie er eingegeben wurde
   $("form").hidden = true; $("result").hidden = false;
   scrollTo(0, 0);
 });

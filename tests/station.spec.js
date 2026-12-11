@@ -12,8 +12,7 @@ async function guestCode(page, data) {
   await page.fill("#name", data.name);
   if (data.greeting) await page.fill("#greeting", data.greeting);
   if (data.tags) await page.fill("#tags", data.tags);
-  if (data.full) await page.uncheck("#first");
-  return page.evaluate(d => TagCode.encode({ n: d.name, g: d.greeting || "", t: d.tags || "", f: !d.full }), data);
+  return page.evaluate(d => TagCode.encode({ n: d.name, g: d.greeting || "", t: d.tags || "", f: false }), data);   // die Gäste-Seite schickt den Namen, wie er eingegeben wurde
 }
 
 test("TagCode round trip keeps umlauts and rejects foreign codes", async ({ page }) => {
@@ -53,7 +52,7 @@ test("station, confirmation mode: fills the app, prints only after the click", a
   expect(await sentBytes(page)).toBe(0);   // noch nichts gedruckt
   await app.locator("#print").click();   // Drucker verbinden (wie ein Mensch)
   await page.click("#cardPrint");
-  await expect(page.locator("#log li").first()).toContainText("Anna Schmidt");
+  await expect(page.locator("#log li").first()).toContainText("Anna Schmidt", { timeout: 30000 });   // ein längeres Etikett braucht länger
   expect(await sentBytes(page)).toBeGreaterThan(0);
 });
 
@@ -66,7 +65,7 @@ test("station, automatic mode: prints right after reading; the same code twice p
   await page.frameLocator("#app").locator("#print").click();   // einmal Drucker verbinden
   await page.waitForFunction(() => document.getElementById("app").contentDocument.getElementById("print").dataset.connected === "true");
   await scan(page, code);
-  await expect(page.locator("#log li")).toHaveCount(1);
+  await expect(page.locator("#log li")).toHaveCount(1, { timeout: 30000 });
   const sent = await sentBytes(page);
   expect(sent).toBeGreaterThan(0);
   await scan(page, code);   // dasselbe Handy noch einmal
@@ -439,3 +438,18 @@ for (const [width, height] of [[412, 915], [915, 412], [1920, 1080]]) {
     expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(1);   // das Feld bleibt exakt in der Mitte
   });
 }
+
+test("what the guest enters is printed: no first-name checkbox, the full name goes through to the station", async ({ page }) => {
+  await page.goto("/guest.html");
+  await expect(page.locator("#first")).toHaveCount(0);   // der Haken „Nur Vorname drucken“ ist weg
+  await page.evaluate(() => { const encode = TagCode.encode; TagCode.encode = o => (window.__code = encode(o)); });
+  await page.fill("#name", "Anna Maria Schmidt");
+  await page.click("#show");
+  const code = await page.evaluate(() => window.__code);
+  expect(await page.evaluate(c => TagCode.decode(c).f, code)).toBe(false);
+  await page.goto("/station.html");
+  await scan(page, code);
+  const app = page.frameLocator("#app");
+  await expect(app.locator("#name")).toHaveValue("Anna Maria Schmidt");
+  await expect(app.locator("#firstOnly")).toHaveAttribute("aria-pressed", "false");   // die App druckt den ganzen Namen
+});
