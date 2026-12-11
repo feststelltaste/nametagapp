@@ -25,6 +25,7 @@
   .tagwrap { position:relative; display:block; width:fit-content; max-width:100%; margin:16px auto 6px; filter:drop-shadow(0 1px 2px rgba(0,0,0,.25)) drop-shadow(0 4px 14px rgba(0,0,0,.08)); }
   .tagwrap::before { content:""; position:absolute; left:2.5px; right:2.5px; top:-9px; bottom:-9px; background:#f0e6d0; border-block:1px solid #e2d5b8; }   /* Trägerpapier wie in der App */
   .tagwrap canvas { position:relative; display:block; max-width:100%; height:auto; background:#fff; }
+  input[readonly] { background:#fafaf9; cursor:default; caret-color:transparent; }   /* das Adjektiv wird nur gewürfelt, nicht getippt */
   input::placeholder, textarea::placeholder { color:#a8a29e; opacity:1; }   /* graue Beispiele: stehen nur im Feld, werden nicht gedruckt */
   .small { font-size:.82rem; color:var(--muted); }
   #result { text-align:center; }
@@ -39,17 +40,17 @@
   <div class="langs"><button type="button" data-lang="de" aria-pressed="false">DE</button><button type="button" data-lang="en" aria-pressed="false">EN</button></div>
   <form id="form" autocomplete="off">
     <h1 id="h"></h1>
-    <p id="intro"></p>
     <label for="name" id="lName"></label>
     <input type="text" id="name" maxlength="60" required>
     <label for="greeting" id="lGreeting"></label>
-    <input type="text" id="greeting" maxlength="80">
+    <input type="text" id="greeting" readonly inputmode="none">
     <div class="rolls">
       <button type="button" id="genderM" aria-pressed="false">👨</button>
       <button type="button" id="genderF" aria-pressed="false">👩</button>
       <button type="button" id="dice">🎲</button>
       <button type="button" id="dice2">🎲🎲</button>
       <button type="button" id="dice3">🎲🎲🎲</button>
+      <button type="button" id="greetingClear">✕</button>
     </div>
     <label for="tags" id="lTags"></label>
     <textarea id="tags" rows="3" maxlength="200"></textarea>
@@ -75,20 +76,22 @@
 // Gast: tippt Name & Co. ein, die Seite zeigt einen QR-Code, den die Druckstation mit ihrer Kamera liest. Es wird nichts gesendet oder gespeichert.
 const $ = id => document.getElementById(id);
 const TXT = {
-  de: { h: "Dein Namensschild", intro: "Trag deinen Namen ein und halte dann den QR-Code an die Kamera der Druckstation.", name: "Name", greeting: "Zwischenzeile", tags: "Hashtags", show: "QR-Code anzeigen", male: "Männliche Form (Großartiger)", female: "Weibliche Form (Großartige)", dice1: "Zufälliges Adjektiv", dice2: "Zwei zufällige Adjektive", dice3: "Drei zufällige Adjektive", more: "Andere Ideen",
+  de: { h: "Dein Namensschild", name: "Name", greeting: "Ich bin …", greetingHint: "Tippe auf einen Würfel", clear: "Ohne Adjektiv", tags: "Hashtags (direkt eingeben oder unten antippen)", show: "QR-Code anzeigen", male: "Männliche Form (Großartiger)", female: "Weibliche Form (Großartige)", dice1: "Zufälliges Adjektiv", dice2: "Zwei zufällige Adjektive", dice3: "Drei zufällige Adjektive", more: "Andere Hashtags",
         notice: "Datenschutz: Deine Eingaben bleiben auf diesem Handy und werden nur als QR-Code angezeigt. Es wird nichts an einen Server gesendet.", h2: "Zeig diesen Code der Druckstation", hold: "Halte das Handy ruhig vor die Kamera. Helligkeit hochdrehen hilft.", edit: "Etwas ändern" },
-  en: { h: "Your name tag", intro: "Enter your name, then hold the QR code up to the print station's camera.", name: "Name", greeting: "Intro line", tags: "Hashtags", show: "Show QR code", male: "Male form", female: "Female form", dice1: "Random adjective", dice2: "Two random adjectives", dice3: "Three random adjectives", more: "Other ideas",
+  en: { h: "Your name tag", name: "Name", greeting: "I am …", greetingHint: "Tap a die", clear: "No adjective", tags: "Hashtags (type them or tap one below)", show: "Show QR code", male: "Male form", female: "Female form", dice1: "Random adjective", dice2: "Two random adjectives", dice3: "Three random adjectives", more: "Other hashtags",
         notice: "Privacy: what you type stays on this phone and is only shown as a QR code. Nothing is sent to a server.", h2: "Show this code to the print station", hold: "Hold your phone steady in front of the camera. Turning the brightness up helps.", edit: "Change something" },
 };
 let lang = (localStorage.getItem("meetupapp.lang") || navigator.language || "en").startsWith("de") ? "de" : "en";
 const apply = () => {
   const x = TXT[lang];
   document.documentElement.lang = lang;
-  for (const [id, key] of [["h", "h"], ["intro", "intro"], ["lName", "name"], ["lGreeting", "greeting"], ["lTags", "tags"], ["show", "show"], ["moreIdeas", "more"], ["notice", "notice"], ["h2", "h2"], ["hold", "hold"], ["edit", "edit"]]) $(id).textContent = x[key];
+  for (const [id, key] of [["h", "h"], ["lName", "name"], ["lGreeting", "greeting"], ["lTags", "tags"], ["show", "show"], ["moreIdeas", "more"], ["notice", "notice"], ["h2", "h2"], ["hold", "hold"], ["edit", "edit"]]) $(id).textContent = x[key];
   for (const b of document.querySelectorAll("[data-lang]")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
   for (const [id, key] of [["genderM", "male"], ["genderF", "female"], ["dice", "dice1"], ["dice2", "dice2"], ["dice3", "dice3"]]) $(id).title = $(id).ariaLabel = x[key];
   newIdeas();
   newPlaceholders();
+  $("greeting").placeholder = x.greetingHint;
+  $("greetingClear").title = $("greetingClear").ariaLabel = x.clear;
 };
 for (const b of document.querySelectorAll("[data-lang]")) b.addEventListener("click", () => { lang = b.dataset.lang; lastRoll = null; apply(); });
 
@@ -139,6 +142,7 @@ function rollGreeting(count) {
   } while (formatRoll(roll) === current);
   lastRoll = roll; lastText = formatRoll(roll); $("greeting").value = lastText;
 }
+$("greetingClear").addEventListener("click", () => { lastRoll = null; lastText = ""; $("greeting").value = ""; schedulePreview(); });
 for (const [id, count] of [["dice", 1], ["dice2", 2], ["dice3", 3]]) $(id).addEventListener("click", () => rollGreeting(count));
 for (const [id, value] of [["genderM", "m"], ["genderF", "f"]]) $(id).addEventListener("click", () => {
   gender = gender === value ? null : value;   // zweiter Klick: zurück auf neutral
@@ -147,12 +151,14 @@ for (const [id, value] of [["genderM", "m"], ["genderF", "f"]]) $(id).addEventLi
 });
 // Graue Beispiele in den Feldern (Platzhalter): ein Name, eine Zwischenzeile wie ein Wurf und ein paar Hashtags. Sie sind kein Inhalt:
 // nichts davon kommt in die Vorschau, den QR-Code oder aufs Etikett, solange der Gast sie nicht selbst eintippt.
-const EXAMPLE_NAMES = ["Anna Schmidt", "Max Mustermann", "Erika Beispiel", "Jan Becker", "Sophie Wagner", "Lena Fischer", "Tom Weber"];
+const EXAMPLE_NAMES = ["Anna", "Max", "Erika", "Jan", "Sophie", "Lena", "Tom"];   // nur Vornamen als Beispiel
 const some = (list, n) => [...list].sort(() => Math.random() - 0.5).slice(0, n);
+function newTagPlaceholder() {
+  $("tags").placeholder = [...some(HOBBIES[lang], 1), ...some(IDEAS, 2)].join(" ");
+}
 function newPlaceholders() {
   $("name").placeholder = pick(EXAMPLE_NAMES);
-  $("greeting").placeholder = formatRoll({ kind: pick(["adj", "article"]), words: [pick(lang === "en" ? ADJECTIVES_EN : ADJECTIVES)] });
-  $("tags").placeholder = [...some(HOBBIES[lang], 1), ...some(IDEAS, 2)].join(" ");
+  newTagPlaceholder();
 }
 
 // Hashtag-Ideen zum Antippen: ein paar Hobbys und Technik-Begriffe, ein Tipp hängt den Hashtag ans Feld
@@ -164,7 +170,7 @@ function newIdeas() {
     box.append(b);
   }
 }
-$("moreIdeas").addEventListener("click", () => { newIdeas(); newPlaceholders(); });
+$("moreIdeas").addEventListener("click", () => { newIdeas(); newTagPlaceholder(); });   // „Andere Hashtags“ betrifft nur die Hashtags, nicht Name und Adjektiv
 apply();
 // ---- Vorschau des Etiketts: gezeichnet mit label.js, derselben Zeichnung wie in der App (liegend, wie es gedruckt wird) ----
 // Der Titel der Veranstaltung ist hier nicht bekannt, er wird an der Station gesetzt; sonst entspricht es dem Etikett.

@@ -10,7 +10,6 @@ const sentBytes = page => page.evaluate(() => document.getElementById("app").con
 async function guestCode(page, data) {
   await page.goto("/guest.html");
   await page.fill("#name", data.name);
-  if (data.greeting) await page.fill("#greeting", data.greeting);
   if (data.tags) await page.fill("#tags", data.tags);
   return page.evaluate(d => TagCode.encode({ n: d.name, g: d.greeting || "", t: d.tags || "", f: false }), data);   // die Gäste-Seite schickt den Namen, wie er eingegeben wurde
 }
@@ -407,6 +406,7 @@ test("guest page: grey example texts in the fields are placeholders only and nev
     expect((await page.getAttribute("#" + id, "placeholder")).trim().length, id).toBeGreaterThan(2);   // ein Beispiel steht grau im Feld
     expect(await page.inputValue("#" + id), id).toBe("");                                              // aber es ist kein Inhalt
   }
+  expect(await page.getAttribute("#name", "placeholder")).toMatch(/^\S+$/);                                // als Beispiel nur ein Vorname
   expect(await page.getAttribute("#tags", "placeholder")).toMatch(/^#\S+( #\S+)+$/);                    // Hashtags als Beispiel
   const color = await page.$eval("#name", el => getComputedStyle(el, "::placeholder").color);
   expect(color).toBe("rgb(168, 162, 158)");                                                              // grau
@@ -417,11 +417,12 @@ test("guest page: grey example texts in the fields are placeholders only and nev
   await page.click("#show");
   const code = await page.evaluate(() => TagCode.encode({ n: document.getElementById("name").value, g: document.getElementById("greeting").value, t: document.getElementById("tags").value }));
   expect(await page.evaluate(c => { const j = TagCode.decode(c); return [j.g, j.t]; }, code)).toEqual(["", ""]);
-  // „Andere Ideen" würfelt auch die grauen Beispiele neu
+  // „Andere Hashtags" mischt nur die Hashtags neu (Chips und graues Beispiel), nicht das Namensbeispiel
   await page.click("#edit");
-  const seen = new Set();
-  for (let i = 0; i < 12; i++) { await page.click("#moreIdeas"); seen.add(await page.getAttribute("#greeting", "placeholder") + "|" + await page.getAttribute("#tags", "placeholder")); }
+  const name = await page.getAttribute("#name", "placeholder"), seen = new Set();
+  for (let i = 0; i < 12; i++) { await page.click("#moreIdeas"); seen.add(await page.getAttribute("#tags", "placeholder")); }
   expect(seen.size).toBeGreaterThan(3);
+  expect(await page.getAttribute("#name", "placeholder")).toBe(name);
 });
 
 for (const [width, height] of [[412, 915], [915, 412], [1920, 1080]]) {
@@ -452,4 +453,22 @@ test("what the guest enters is printed: no first-name checkbox, the full name go
   const app = page.frameLocator("#app");
   await expect(app.locator("#name")).toHaveValue("Anna Maria Schmidt");
   await expect(app.locator("#firstOnly")).toHaveAttribute("aria-pressed", "false");   // die App druckt den ganzen Namen
+});
+
+test("guest page: the adjective line is only rolled, never typed, and can be removed again", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("meetupapp.lang", "de"));
+  await page.goto("/guest.html");
+  await expect(page.locator("#lGreeting")).toHaveText("Ich bin …");
+  await expect(page.locator("#greeting")).toHaveAttribute("readonly", "");
+  await expect(page.locator("#greeting")).toHaveAttribute("placeholder", "Tippe auf einen Würfel");
+  await page.locator("#greeting").click({ force: true });
+  await page.keyboard.type("selbst getippt");
+  expect(await page.inputValue("#greeting")).toBe("");                       // tippen ändert nichts
+  await page.click("#dice");
+  expect((await page.inputValue("#greeting")).length).toBeGreaterThan(3);   // gewürfelt
+  const ink = () => page.evaluate(() => { const c = document.getElementById("previewForm"), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] < 100) n++; return n; });
+  await expect.poll(ink).toBeGreaterThan(300);                               // das Adjektiv erscheint in der Vorschau
+  await page.click("#greetingClear");
+  expect(await page.inputValue("#greeting")).toBe("");                       // wieder ohne
+  await expect.poll(ink).toBe(0);
 });
