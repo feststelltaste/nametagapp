@@ -19,6 +19,12 @@
   #camBox.seen #seen { display:block; }
   #camHint { display:none; position:absolute; inset:0; align-items:center; justify-content:center; padding:8px; text-align:center; color:#d6d3d1; font-size:.8rem; line-height:1.25; }
   #camBox.on:not(.seen) #camHint { display:flex; flex-direction:column; }
+  /* Kamerabild einschalten: man sieht, was die Kamera sieht (gespiegelt wie ein Spiegel, damit man den Code leicht ausrichtet) */
+  #camBox.video video { inset:0; width:100%; height:100%; opacity:1; object-fit:cover; transform:scaleX(-1); }
+  #camBox.video #seen, #camBox.video #camHint { display:none !important; }
+  #camView { position:absolute; left:4px; top:4px; width:auto; padding:2px 7px; font-size:.85rem; line-height:1.3; background:#fff; opacity:0; }
+  #camBox.on #camView, #camBox.video #camView { opacity:.55; }
+  #camBox #camView:hover, #camBox #camView:focus-visible, #camView[aria-pressed="true"] { opacity:1; }
   #camHint::before { content:"▲"; display:block; font-size:1.3rem; line-height:1; margin-bottom:4px; color:#fff; }   /* Pfeil nach oben zur Kamera */
   #camBox #cam { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); width:90%; background:#fff; font-size:.7rem; padding:4px 6px; line-height:1.2; }
   #camBox.on #cam { left:auto; top:auto; right:4px; bottom:4px; transform:none; width:auto; opacity:0; }   /* mit laufender Kamera nur beim Darüberfahren sichtbar */
@@ -73,6 +79,7 @@
       <label><input type="radio" name="mode" value="auto"> <span id="mAuto"></span></label>
       <label><input type="radio" name="mode" value="confirm"> <span id="mConfirm"></span></label>
     </fieldset>
+    <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px"><input type="checkbox" id="showVideo"> <span id="showVideoText"></span></label>
     <h2 id="hHand"></h2>
     <input type="text" id="hand" autocomplete="off" spellcheck="false">
     <div class="small" id="handHint"></div>
@@ -84,7 +91,7 @@
   </div>
 </aside>
 <div id="center">
-  <div id="camBox"><video id="video" playsinline muted></video><canvas id="seen"></canvas><div id="camHint"></div><button type="button" id="cam"></button></div>
+  <div id="camBox"><video id="video" playsinline muted></video><canvas id="seen"></canvas><div id="camHint"></div><button type="button" id="cam"></button><button type="button" id="camView" aria-pressed="false">👁</button></div>
   <div id="strip">
     <div id="printerState" role="status"></div>
     <div id="msg" role="status"></div>
@@ -114,13 +121,13 @@ const $ = id => document.getElementById(id);
 const frame = $("app");
 const MODE_KEY = "meetupapp.stationMode";
 const TXT = {
-  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hSettings: "Einstellungen", camHint: "Zeige hier deinen QR-Code", sideOpen: "Einstellungen ein-/ausblenden", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
+  de: { h: "Druckstation", mAuto: "Automatisch drucken, sobald ein Code gelesen wurde", mConfirm: "Mit Bestätigung: erst anzeigen, dann „Drucken“ klicken", hSettings: "Einstellungen", showVideo: "Kamerabild anzeigen (sonst nur der erkannte Code)", camViewTitle: "Kamerabild ein-/ausblenden", camHint: "Zeige hier deinen QR-Code", sideOpen: "Einstellungen ein-/ausblenden", camOn: "Kamera einschalten", camOff: "Kamera ausschalten", camFail: "Kamera nicht verfügbar: ",
         hHand: "Handscanner", handPh: "Hier hineinklicken, dann scannen", handHint: "Ein USB-Handscanner „tippt“ den Code samt Enter in dieses Feld.", ready: "Bereit. Zeige einen Code vor der Kamera.",
         needPrinter: "Drucker noch nicht verbunden: rechts „Connect printer“ drücken, dann hier „Drucken“.", printing: "Druckt …", done: "✓ gedruckt", failed: "Fehler: ", dup: "Dieser Code wurde schon verarbeitet.", unknown: "Unbekannter Code (kein Namensschild).",
         print: "Drucken", drop: "Verwerfen", hLog: "Zuletzt", notPrinted: "Nicht gedruckt: der Drucker war gerade nicht verbunden. Bitte noch einmal „Drucken“.", printerOk: "● Drucker verbunden", printerLost: "● Drucker getrennt, verbinde neu …", printerNone: "● Drucker noch nicht verbunden: „Connect printer“ drücken", dropped: "verworfen", queued: n => `${n} weitere warten`,
         hGuests: "Code für die Gäste", printQr: "QR-Code als Etikett drucken", editorOn: "Editor einblenden", editorOff: "Editor ausblenden", qrTitle: "Gestalte dein Namensschild!", qrUrlLabel: "Adresse der Gäste-Seite (QR-Code):", qrPrinted: "✓ Etikett gedruckt",
         tip: "Tipp: Fenster sichtbar und das Notebook entsperrt lassen (gesperrt oder im Standby arbeiten Kamera und Bluetooth nicht zuverlässig). Der Bildschirm wird wachgehalten." },
-  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hSettings: "Settings", camHint: "Show your QR code here", sideOpen: "Show or hide the settings", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
+  en: { h: "Print station", mAuto: "Print automatically as soon as a code is read", mConfirm: "With confirmation: show first, then click “Print”", hSettings: "Settings", showVideo: "Show the camera picture (otherwise only the recognised code)", camViewTitle: "Show or hide the camera picture", camHint: "Show your QR code here", sideOpen: "Show or hide the settings", camOn: "Switch camera on", camOff: "Switch camera off", camFail: "Camera not available: ",
         hHand: "Handheld scanner", handPh: "Click here, then scan", handHint: "A USB handheld scanner “types” the code plus Enter into this field.", ready: "Ready. Show a code to the camera.",
         needPrinter: "Printer not connected yet: press “Connect printer” on the right, then “Print” here.", printing: "Printing …", done: "✓ printed", failed: "Error: ", dup: "This code was already processed.", unknown: "Unknown code (not a name tag).",
         print: "Print", drop: "Discard", hLog: "Recent", notPrinted: "Not printed: the printer was not connected just now. Please press “Print” again.", printerOk: "● Printer connected", printerLost: "● Printer disconnected, reconnecting …", printerNone: "● Printer not connected yet: press “Connect printer”", dropped: "discarded", queued: n => `${n} more waiting`,
@@ -324,6 +331,17 @@ function cameraOff() {
   $("video").srcObject = null; $("camBox").classList.remove("on", "seen"); $("cam").textContent = tx("camOn");
 }
 $("camHint").textContent = tx("camHint");
+// Kamerabild anzeigen: standardmäßig aus (keine Gesichter auf dem Bildschirm), per 👁 am Kamerafeld oder in den Einstellungen einschaltbar, gemerkt
+const VIDEO_KEY = "meetupapp.stationVideo";
+function setVideoShown(on) {
+  $("camBox").classList.toggle("video", on);
+  $("camView").setAttribute("aria-pressed", String(on)); $("showVideo").checked = on;
+  try { localStorage.setItem(VIDEO_KEY, on ? "on" : "off"); } catch {}
+}
+$("showVideoText").textContent = tx("showVideo"); $("camView").title = $("camView").ariaLabel = tx("camViewTitle");
+$("camView").addEventListener("click", () => setVideoShown(!$("camBox").classList.contains("video")));
+$("showVideo").addEventListener("change", () => setVideoShown($("showVideo").checked));
+setVideoShown((() => { try { return localStorage.getItem(VIDEO_KEY) === "on"; } catch { return false; } })());
 $("cam").textContent = tx("camOn");
 $("cam").addEventListener("click", () => (stream ? cameraOff() : cameraOn()));
 cameraOn(true);   // das Kamerabild steht oben über der Etikett-Vorschau; schon erlaubt: startet von selbst

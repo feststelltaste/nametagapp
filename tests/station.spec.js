@@ -336,3 +336,19 @@ test("station: the camera field sits exactly in the middle at the top and points
   await expect(page.locator("#camHint")).toBeVisible();
   expect(await page.evaluate(() => getComputedStyle(document.getElementById("camHint"), "::before").content)).toContain("▲");   // Pfeil nach oben
 });
+
+test("station: the camera picture can be switched on and off, is off by default and is remembered", async ({ page }) => {
+  await page.goto("/station.html");
+  const videoSize = () => page.locator("#video").boundingBox().then(box => box.width * box.height);
+  expect(await videoSize()).toBeLessThanOrEqual(1);                       // aus: nur der erkannte Code, kein Bild
+  await page.evaluate(() => document.getElementById("camBox").classList.add("on"));   // Kamera läuft
+  await page.locator("#camView").click();                                // 👁 am Kamerafeld
+  expect(await videoSize()).toBeGreaterThan(1000);                        // an: das Kamerabild füllt das Feld
+  await expect(page.locator("#camHint")).toBeHidden();                    // und überlagert nichts
+  await page.reload();
+  expect(await videoSize()).toBeGreaterThan(1000);                        // gemerkt
+  await openSettings(page);
+  await expect(page.locator("#showVideo")).toBeChecked();
+  await page.uncheck("#showVideo");                                       // auch in den Einstellungen abschaltbar
+  expect(await videoSize()).toBeLessThanOrEqual(1);
+});
