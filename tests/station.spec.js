@@ -400,3 +400,42 @@ test("guest page: a real label preview follows the typing and is shown with the 
   await expect(page.locator("#previewResult")).toBeVisible();
   expect((await ink("previewResult")).n).toBeGreaterThan(empty.n + 500);   // auch neben dem QR-Code
 });
+
+test("guest page: grey example texts in the fields are placeholders only and never end up on the tag", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("meetupapp.lang", "de"));
+  await page.goto("/guest.html");
+  for (const id of ["name", "greeting", "tags"]) {
+    expect((await page.getAttribute("#" + id, "placeholder")).trim().length, id).toBeGreaterThan(2);   // ein Beispiel steht grau im Feld
+    expect(await page.inputValue("#" + id), id).toBe("");                                              // aber es ist kein Inhalt
+  }
+  expect(await page.getAttribute("#tags", "placeholder")).toMatch(/^#\S+( #\S+)+$/);                    // Hashtags als Beispiel
+  const color = await page.$eval("#name", el => getComputedStyle(el, "::placeholder").color);
+  expect(color).toBe("rgb(168, 162, 158)");                                                              // grau
+  // die Vorschau und der Code ignorieren die Beispiele
+  const ink = () => page.evaluate(() => { const c = document.getElementById("previewForm"), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] < 100) n++; return n; });
+  expect(await ink()).toBe(0);                                                                           // das leere Etikett bleibt leer
+  await page.fill("#name", "Anna");
+  await page.click("#show");
+  const code = await page.evaluate(() => TagCode.encode({ n: document.getElementById("name").value, g: document.getElementById("greeting").value, t: document.getElementById("tags").value }));
+  expect(await page.evaluate(c => { const j = TagCode.decode(c); return [j.g, j.t]; }, code)).toEqual(["", ""]);
+  // „Andere Ideen" würfelt auch die grauen Beispiele neu
+  await page.click("#edit");
+  const seen = new Set();
+  for (let i = 0; i < 12; i++) { await page.click("#moreIdeas"); seen.add(await page.getAttribute("#greeting", "placeholder") + "|" + await page.getAttribute("#tags", "placeholder")); }
+  expect(seen.size).toBeGreaterThan(3);
+});
+
+for (const [width, height] of [[412, 915], [915, 412], [1920, 1080]]) {
+  test(`station: the camera buttons sit beside the camera field and never cover it (${width} x ${height})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/station.html");
+    await page.evaluate(() => document.getElementById("camBox").classList.add("on"));   // so sieht es mit laufender Kamera aus
+    const box = await page.locator("#camBox").boundingBox();
+    for (const id of ["cam", "camView"]) {
+      const button = await page.locator("#" + id).boundingBox();
+      expect(button.x, id).toBeGreaterThanOrEqual(box.x + box.width);   // rechts neben dem Feld, nicht darauf
+      expect(button.x + button.width, id).toBeLessThanOrEqual(width);   // und ganz im Bild
+    }
+    expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThanOrEqual(1);   // das Feld bleibt exakt in der Mitte
+  });
+}
