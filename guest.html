@@ -22,6 +22,9 @@
   .rolls button[aria-pressed="true"] { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, #fff); }
   .chips button { font-size:.9rem; font-family:"Roboto Mono", ui-monospace, monospace; color:var(--muted); }
   .textlink { font:inherit; font-size:.85rem; margin-top:6px; padding:0; border:0; background:none; color:var(--muted); text-decoration:underline; cursor:pointer; }
+  .tagwrap { position:relative; display:block; width:fit-content; max-width:100%; margin:16px auto 6px; filter:drop-shadow(0 1px 2px rgba(0,0,0,.25)) drop-shadow(0 4px 14px rgba(0,0,0,.08)); }
+  .tagwrap::before { content:""; position:absolute; left:2.5px; right:2.5px; top:-9px; bottom:-9px; background:#f0e6d0; border-block:1px solid #e2d5b8; }   /* Trägerpapier wie in der App */
+  .tagwrap canvas { position:relative; display:block; max-width:100%; height:auto; background:#fff; }
   .small { font-size:.82rem; color:var(--muted); }
   #result { text-align:center; }
   #qr svg { display:block; width:min(100%, 420px); margin:12px auto; border:1px solid var(--line); border-radius:8px; }
@@ -52,6 +55,7 @@
     <textarea id="tags" rows="3" maxlength="200"></textarea>
     <div class="chips" id="ideas"></div>
     <button type="button" class="textlink" id="moreIdeas"></button>
+    <div class="tagwrap" aria-hidden="true"><canvas id="previewForm"></canvas></div>
     <button class="go" type="submit" id="show"></button>
     <p class="small" id="notice"></p>
   </form>
@@ -59,11 +63,13 @@
     <h1 id="h2"></h1>
     <p id="hold"></p>
     <div id="qr" aria-label="QR code"></div>
+    <div class="tagwrap"><canvas id="previewResult" role="img"></canvas></div>
     <button class="go alt" type="button" id="edit"></button>
   </div>
 </div>
 <script src="vendor/qrcode.js"></script>
 <script src="tagcode.js"></script>
+<script src="label.js?v=2026-10-31c"></script>
 <script>
 "use strict";
 // Gast: tippt Name & Co. ein, die Seite zeigt einen QR-Code, den die Druckstation mit ihrer Kamera liest. Es wird nichts gesendet oder gespeichert.
@@ -150,8 +156,31 @@ function newIdeas() {
 }
 $("moreIdeas").addEventListener("click", newIdeas);
 apply();
+// ---- Vorschau des Etiketts: gezeichnet mit label.js, derselben Zeichnung wie in der App (liegend, wie es gedruckt wird) ----
+// Der Titel der Veranstaltung ist hier nicht bekannt, er wird an der Station gesetzt; sonst entspricht es dem Etikett.
+let previewTimer = null;
+async function drawPreview() {
+  await Label.loadFonts();   // nie mit Ersatzschrift zeichnen
+  const model = { title: "", greeting: $("greeting").value, name: $("name").value, firstOnly: $("first").checked, tags: TagCode.normalizeTags($("tags").value),
+                  autoLength: true, lengthMm: 80, zoom: 1, sideLeftCm: 0, sideRightCm: 0, printerMarginCm: 0 };
+  const art = Label.previewCanvas(Label.plan(model), 1, 0, false);
+  for (const id of ["previewForm", "previewResult"]) {
+    const canvas = $(id); canvas.width = art.width; canvas.height = art.height;
+    canvas.getContext("2d").drawImage(art, 0, 0);
+  }
+  $("previewResult").setAttribute("aria-label", [$("name").value.trim(), $("greeting").value.trim(), TagCode.normalizeTags($("tags").value)].filter(Boolean).join(", "));
+}
+const schedulePreview = () => { clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 120); };
+for (const id of ["name", "greeting", "tags", "first"]) $(id).addEventListener("input", schedulePreview);
+$("ideas").addEventListener("click", schedulePreview);
+for (const id of ["dice", "dice2", "dice3", "genderM", "genderF"]) $(id).addEventListener("click", schedulePreview);
+drawPreview();
+
+$("tags").addEventListener("blur", () => { $("tags").value = TagCode.normalizeTags($("tags").value); });   // gleich beim Verlassen des Feldes sichtbar machen
 $("form").addEventListener("submit", event => {
   event.preventDefault();
+  $("tags").value = TagCode.normalizeTags($("tags").value);   // egal wie eingegeben: es kommen Hashtags heraus ("java, Kotlin #Cloud" -> "#java #Kotlin #Cloud")
+  drawPreview();   // so wird es gedruckt
   $("qr").innerHTML = TagCode.qrSvg(TagCode.encode({ n: $("name").value, g: $("greeting").value, t: $("tags").value, f: $("first").checked }));
   $("form").hidden = true; $("result").hidden = false;
   scrollTo(0, 0);

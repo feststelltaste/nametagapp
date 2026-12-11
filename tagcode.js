@@ -11,9 +11,26 @@ const TagCode = (() => {
   const fromB64 = b64 => new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(b64.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)));
   const clean = (value, max) => String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max);
 
+  /**
+   * Hashtags aus beliebiger Eingabe: mit Komma, Semikolon, Leerzeichen oder Zeilenumbruch getrennt, mit oder ohne "#" (auch "##").
+   * Groß- und Kleinschreibung bleibt, Satzzeichen am Rand fallen weg ("C#" und "C++" bleiben), doppelte (ohne Rücksicht auf Groß-/Kleinschreibung)
+   * kommen nur einmal vor. Ergebnis: "#java #Kotlin #Docs-as-Code", so viele ganze Hashtags, wie in das Längenlimit passen.
+   */
+  function normalizeTags(text) {
+    const seen = new Set(), tags = [];
+    for (let token of String(text ?? "").split(/[\s,;]+/)) {
+      token = token.replace(/^#+/, "").replace(/^[^\p{L}\p{N}]+/u, "").replace(/[^\p{L}\p{N}+#]+$/u, "");
+      if (!token || seen.has(token.toLowerCase())) continue;
+      seen.add(token.toLowerCase()); tags.push("#" + token);
+    }
+    let result = "";
+    for (const tag of tags) { const next = result ? `${result} ${tag}` : tag; if (next.length > LIMITS.t) break; result = next; }
+    return result;
+  }
+
   /** job: { n: Name, g: Zwischenzeile, t: Hashtags, f: nur Vorname (true/false), i: Kennung }. Gibt den Text für den QR-Code zurück. */
   function encode({ n, g = "", t = "", f = true, i = Math.random().toString(36).slice(2, 10) }) {
-    return PREFIX + toB64(JSON.stringify({ i, n: clean(n, LIMITS.n), g: clean(g, LIMITS.g), t: clean(t, LIMITS.t), f: Boolean(f) }));
+    return PREFIX + toB64(JSON.stringify({ i, n: clean(n, LIMITS.n), g: clean(g, LIMITS.g), t: normalizeTags(t), f: Boolean(f) }));
   }
 
   /** Liest den Text eines gescannten Codes. Gibt das geprüfte Objekt oder null zurück (fremder Code, kaputt, ohne Namen). */
@@ -22,7 +39,7 @@ const TagCode = (() => {
     if (at < 0) return null;
     try {
       const raw = JSON.parse(fromB64(text.slice(at + PREFIX.length).trim().replace(/[^A-Za-z0-9_-]+.*$/s, "")));
-      const job = { i: clean(raw.i, 32), n: clean(raw.n, LIMITS.n), g: clean(raw.g, LIMITS.g), t: String(raw.t ?? "").slice(0, LIMITS.t), f: raw.f !== false };
+      const job = { i: clean(raw.i, 32), n: clean(raw.n, LIMITS.n), g: clean(raw.g, LIMITS.g), t: normalizeTags(raw.t), f: raw.f !== false };
       return job.n && job.i ? job : null;
     } catch { return null; }
   }
@@ -42,5 +59,5 @@ const TagCode = (() => {
     return qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
   }
 
-  return { encode, decode, qrSvg, guestUrl, setGuestUrl };
+  return { encode, decode, normalizeTags, qrSvg, guestUrl, setGuestUrl };
 })();

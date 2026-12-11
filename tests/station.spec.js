@@ -24,7 +24,7 @@ test("TagCode round trip keeps umlauts and rejects foreign codes", async ({ page
     foreign: TagCode.decode("https://example.com"),
     noName: TagCode.decode(TagCode.encode({ n: "  " })),
   }));
-  expect(result.ok).toMatchObject({ n: "Jörg Müller-Ünal", g: "Hallo", t: "#java\n#kotlin", f: true });
+  expect(result.ok).toMatchObject({ n: "Jörg Müller-Ünal", g: "Hallo", t: "#java #kotlin", f: true });   // Hashtags stehen normalisiert in einer Zeile
   expect(result.ascii).toBe(true);
   expect(result.foreign).toBeNull();
   expect(result.noName).toBeNull();
@@ -351,4 +351,52 @@ test("station: the camera picture can be switched on and off, is off by default 
   await expect(page.locator("#showVideo")).toBeChecked();
   await page.uncheck("#showVideo");                                       // auch in den Einstellungen abschaltbar
   expect(await videoSize()).toBeLessThanOrEqual(1);
+});
+
+test("hashtags come out right however they are typed, and the case is kept", async ({ page }) => {
+  await page.goto("/guest.html");
+  const norm = await page.evaluate(() => Object.fromEntries([
+    "java kotlin cloud", "java, kotlin, cloud", "#java #kotlin #cloud", "java,kotlin;cloud", "#java, kotlin  #cloud", "java\nkotlin\n\ncloud", "##java ,, #kotlin, cloud.",
+    "Java Kotlin DevOps", "#Docs-as-Code, ArcHitecture", "C# C++ .NET", "java JAVA Java", "", "  ,, ## ", "#Ärger, Überfluss",
+  ].map(text => [text, TagCode.normalizeTags(text)])));
+  for (const text of ["java kotlin cloud", "java, kotlin, cloud", "#java #kotlin #cloud", "java,kotlin;cloud", "#java, kotlin  #cloud", "java\nkotlin\n\ncloud", "##java ,, #kotlin, cloud."]) expect(norm[text], text).toBe("#java #kotlin #cloud");
+  expect(norm["Java Kotlin DevOps"]).toBe("#Java #Kotlin #DevOps");              // Groß-/Kleinschreibung bleibt
+  expect(norm["#Docs-as-Code, ArcHitecture"]).toBe("#Docs-as-Code #ArcHitecture");
+  expect(norm["C# C++ .NET"]).toBe("#C# #C++ #NET");                              // "C#" und "C++" bleiben, der Punkt am Rand fällt weg
+  expect(norm["java JAVA Java"]).toBe("#java");                                    // doppelte nur einmal (das erste bleibt)
+  expect(norm[""]).toBe(""); expect(norm["  ,, ## "]).toBe("");
+  expect(norm["#Ärger, Überfluss"]).toBe("#Ärger #Überfluss");                     // Umlaute
+  // das Längenlimit schneidet nur zwischen ganzen Hashtags
+  const long = await page.evaluate(() => TagCode.normalizeTags(Array.from({ length: 60 }, (_, i) => "thema" + i).join(" ")));
+  expect(long.length).toBeLessThanOrEqual(200);
+  expect(long.split(" ").every(tag => /^#thema\d+$/.test(tag))).toBe(true);
+});
+
+test("guest page: the hashtags are tidied when leaving the field and shown on the QR page", async ({ page }) => {
+  await page.goto("/guest.html");
+  await page.fill("#name", "Gustav");
+  await page.fill("#tags", "java, Kotlin #Cloud");
+  await page.locator("#name").focus();   // Feld verlassen
+  await expect(page.locator("#tags")).toHaveValue("#java #Kotlin #Cloud");
+  await page.fill("#tags", "docs-as-code,  ArcHitecture");
+  await page.click("#show");
+  await expect(page.locator("#previewResult")).toHaveAttribute("aria-label", /#docs-as-code #ArcHitecture/);   // die Vorschau zeigt die aufgeräumten Hashtags
+  const code = await page.evaluate(() => TagCode.encode({ n: "Gustav", t: document.getElementById("tags").value }));
+  expect(await page.evaluate(c => TagCode.decode(c).t, code)).toBe("#docs-as-code #ArcHitecture");
+});
+
+test("guest page: a real label preview follows the typing and is shown with the QR code", async ({ page }) => {
+  await page.goto("/guest.html");
+  const ink = id => page.evaluate(id => { const c = document.getElementById(id), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] < 100) n++; return { w: c.width, h: c.height, n }; }, id);
+  await expect(page.locator("#previewForm")).toBeVisible();
+  const empty = await ink("previewForm");
+  await page.fill("#name", "Anna Schmidt");
+  await expect.poll(async () => (await ink("previewForm")).n).toBeGreaterThan(empty.n + 500);   // der Name erscheint in der Vorschau
+  const named = await ink("previewForm"), withName = named.n;
+  expect(named.h).toBe(empty.h);                                  // die Papierbreite (48 mm) bleibt gleich, nur die Länge richtet sich nach dem Inhalt
+  await page.fill("#tags", "java, Kotlin");
+  await expect.poll(async () => (await ink("previewForm")).n).toBeGreaterThan(withName);        // Hashtags kommen dazu
+  await page.click("#show");
+  await expect(page.locator("#previewResult")).toBeVisible();
+  expect((await ink("previewResult")).n).toBeGreaterThan(empty.n + 500);   // auch neben dem QR-Code
 });
